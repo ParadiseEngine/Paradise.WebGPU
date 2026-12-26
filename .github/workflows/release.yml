@@ -131,8 +131,8 @@ jobs:
           COMMIT: ${{ steps.decide.outputs.dawn_commit }}
         run: |
           sed -i -E "s/^DAWN_TAG=.*/DAWN_TAG=$TAG/; s/^DAWN_COMMIT=.*/DAWN_COMMIT=$COMMIT/" dawn/version.env
-          curl -sSfL "https://raw.githubusercontent.com/google/dawn/$COMMIT/src/dawn/dawn.json" -o dawn/dawn.json
-          curl -sSfL "https://github.com/google/dawn/releases/download/$TAG/emdawnwebgpu-$TAG.remoteport.py" -o src/Paradise.WebGPU.Browser/port/emdawnwebgpu.remoteport.py
+          curl -sSfL --retry 5 --retry-delay 5 "https://raw.githubusercontent.com/google/dawn/$COMMIT/src/dawn/dawn.json" -o dawn/dawn.json
+          curl -sSfL --retry 5 --retry-delay 5 "https://github.com/google/dawn/releases/download/$TAG/emdawnwebgpu-$TAG.remoteport.py" -o src/Paradise.WebGPU.Browser/port/emdawnwebgpu.remoteport.py
           dotnet run --project generator -c Release
           git status --short
       # In a minute here rather than in every lane
