@@ -1,6 +1,6 @@
 # Third-party notices
 
-Olve.WebGPU is MIT-licensed (see LICENSE). The Olve.WebGPU.Native package (`MIT AND BSD-3-Clause AND Apache-2.0`) also ships software by others, inside `webgpu_dawn` in `runtimes/*/native/`, which is statically linked from Dawn's release builds. The license texts are in the package's `licenses/`:
+Paradise.WebGPU is MIT-licensed (see LICENSE). The Paradise.WebGPU.Native package (`MIT AND BSD-3-Clause AND Apache-2.0`) also ships software by others, inside `webgpu_dawn` in `runtimes/*/native/`, which is statically linked from Dawn's release builds. The license texts are in the package's `licenses/`:
 
 | Component | How it's in `webgpu_dawn` | License | Text |
 |---|---|---|---|
@@ -14,8 +14,8 @@ Olve.WebGPU is MIT-licensed (see LICENSE). The Olve.WebGPU.Native package (`MIT 
 
 The license texts are from the revisions in Dawn's `third_party/` at the pinned commit. None of these projects has a NOTICE file.
 
-On Windows, Olve.WebGPU.Native depends on Microsoft's [Microsoft.Direct3D.DXC](https://www.nuget.org/packages/Microsoft.Direct3D.DXC) package. Its build files copy that package's `dxcompiler.dll` and `dxil.dll` into the app's output. This package doesn't distribute the two DLLs; Microsoft's package does, under the licenses in that package. An app that ships them distributes them under Microsoft's terms.
+On Windows, Paradise.WebGPU.Native depends on Microsoft's [Microsoft.Direct3D.DXC](https://www.nuget.org/packages/Microsoft.Direct3D.DXC) package. Its build files copy that package's `dxcompiler.dll` and `dxil.dll` into the app's output. This package doesn't distribute the two DLLs; Microsoft's package does, under the licenses in that package. An app that ships them distributes them under Microsoft's terms.
 
-The Olve.WebGPU.Browser package (`MIT AND (MIT OR NCSA)`) ships Dawn's emdawnwebgpu remote port file for the pinned release (`port/emdawnwebgpu.remoteport.py`), under Emscripten's license (`port/LICENSE`). When an app builds, Emscripten downloads emdawnwebgpu itself from that Dawn release (BSD-3-Clause, and Emscripten's license for some files) and links it into the app; the package doesn't distribute it.
+The Paradise.WebGPU.Browser package (`MIT AND (MIT OR NCSA)`) ships Dawn's emdawnwebgpu remote port file for the pinned release (`port/emdawnwebgpu.remoteport.py`), under Emscripten's license (`port/LICENSE`). When an app builds, Emscripten downloads emdawnwebgpu itself from that Dawn release (BSD-3-Clause, and Emscripten's license for some files) and links it into the app; the package doesn't distribute it.
 
 The repository also contains Dawn's `dawn.json` (in `dawn/`), the input to the generator, under Dawn's BSD-3-Clause license.

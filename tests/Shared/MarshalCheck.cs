@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using Olve.WebGPU.Native;
+using Paradise.WebGPU.Native;
 
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>The hand-written half of <c>MarshalCheck.g.cs</c>: the values it fills in, and how it reads native memory without unsafe code.</summary>
 internal static partial class MarshalCheck

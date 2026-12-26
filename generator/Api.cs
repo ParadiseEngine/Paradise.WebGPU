@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Olve.WebGPU.Generator;
+namespace Paradise.WebGPU.Generator;
 
 /// <summary>How a struct looks in C#.</summary>
 public enum Rep
@@ -440,11 +440,11 @@ public sealed partial class Api
             EmitDelegateCallback(cb, callbacks);
         }
 
-        const string usings = "using System.Runtime.InteropServices;\nusing Olve.WebGPU.Native;\nusing static Olve.WebGPU.Native.Interop;\n";
-        yield return ("Structs.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Olve.WebGPU;\n\n{structs}");
-        yield return ("Objects.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Olve.WebGPU;\n\n{objects}");
-        yield return ("Marshalling.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Olve.WebGPU.Native;\n\ninternal static unsafe partial class Marshalling\n{{\n{marshal}}}\n");
-        yield return ("Callbacks.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Olve.WebGPU.Native;\n\ninternal static unsafe partial class Callbacks\n{{\n{callbacks}}}\n");
+        const string usings = "using System.Runtime.InteropServices;\nusing Paradise.WebGPU.Native;\nusing static Paradise.WebGPU.Native.Interop;\n";
+        yield return ("Structs.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Paradise.WebGPU;\n\n{structs}");
+        yield return ("Objects.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Paradise.WebGPU;\n\n{objects}");
+        yield return ("Marshalling.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Paradise.WebGPU.Native;\n\ninternal static unsafe partial class Marshalling\n{{\n{marshal}}}\n");
+        yield return ("Callbacks.g.cs", $"{Raw.CsBanner}\n\n{usings}\nnamespace Paradise.WebGPU.Native;\n\ninternal static unsafe partial class Callbacks\n{{\n{callbacks}}}\n");
     }
 
     private void EmitStruct(string name, StringBuilder sb, StringBuilder marshal)

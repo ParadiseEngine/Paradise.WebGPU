@@ -1,0 +1,48 @@
+<Project>
+    <!-- Dawn's D3D12 backend loads dxcompiler.dll and dxil.dll from webgpu_dawn.dll's directory. They come from the
+         Microsoft.Direct3D.DXC package (a C++ package, so .NET builds get nothing from it): this copies its win-x64 DLLs
+         next to webgpu_dawn.dll in the build and publish output.
+           no RuntimeIdentifier (portable): runtimes/win-x64/native/, where the host loads webgpu_dawn.dll from
+           win-x64:                         the app directory, where the SDK puts webgpu_dawn.dll
+           any other RuntimeIdentifier:     nothing, there's no webgpu_dawn.dll for D3D12 to load them for
+           Android and iOS apps:            nothing, whatever the RuntimeIdentifier (their outer build has none)
+         ParadiseWebGPUCopyDxc=false turns it off; ParadiseWebGPUDxcDestination overrides the folder. -->
+    <!-- The platform from the target framework: TargetPlatformIdentifier isn't set yet where a project imports this file itself -->
+    <PropertyGroup>
+        <_ParadiseWebGPUPlatform>$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_ParadiseWebGPUPlatform>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(ParadiseWebGPUCopyDxc)' == ''">
+        <ParadiseWebGPUCopyDxc Condition="('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'win-x64') and '$(_ParadiseWebGPUPlatform)' != 'android' and '$(_ParadiseWebGPUPlatform)' != 'ios'">true</ParadiseWebGPUCopyDxc>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(ParadiseWebGPUCopyDxc)' == 'true'">
+        <ParadiseWebGPUDxcDestination Condition="'$(ParadiseWebGPUDxcDestination)' == '' and '$(RuntimeIdentifier)' == ''">runtimes/win-x64/native/</ParadiseWebGPUDxcDestination>
+        <_ParadiseWebGPUDxcBin>$([MSBuild]::EnsureTrailingSlash($(NuGetPackageRoot)))microsoft.direct3d.dxc/$(ParadiseWebGPUDxcVersion)/build/native/bin/x64/</_ParadiseWebGPUDxcBin>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(ParadiseWebGPUCopyDxc)' == 'true'">
+        <None Include="$(_ParadiseWebGPUDxcBin)dxcompiler.dll" Link="$(ParadiseWebGPUDxcDestination)dxcompiler.dll" TargetPath="$(ParadiseWebGPUDxcDestination)dxcompiler.dll"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+        <None Include="$(_ParadiseWebGPUDxcBin)dxil.dll" Link="$(ParadiseWebGPUDxcDestination)dxil.dll" TargetPath="$(ParadiseWebGPUDxcDestination)dxil.dll"
+              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" Visible="false" />
+    </ItemGroup>
+
+    <Target Name="ParadiseWebGPUCheckDxc" BeforeTargets="AssignTargetPaths" Condition="'$(ParadiseWebGPUCopyDxc)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+        <Error Condition="!Exists('$(_ParadiseWebGPUDxcBin)dxcompiler.dll')"
+               Text="Paradise.WebGPU.Native: Microsoft.Direct3D.DXC $(ParadiseWebGPUDxcVersion) not found in $(NuGetPackageRoot). It is a dependency of Paradise.WebGPU.Native: restore, and don't override its version. Set ParadiseWebGPUCopyDxc=false to skip DXC (D3D12 then can't compile shaders)." />
+    </Target>
+
+    <!-- iOS: Dawn's static library linked into the app. Force-loaded, because nothing in the app references Dawn's symbols at link
+         time: the binding resolves its P/Invokes in the app's own executable at run time. ParadiseWebGPUIosLibraries overrides the folder
+         holding ios-arm64/ and iossimulator/ (this repo's tests use artifacts/native/). -->
+    <PropertyGroup Condition="'$(_ParadiseWebGPUPlatform)' == 'ios'">
+        <ParadiseWebGPUIosLibraries Condition="'$(ParadiseWebGPUIosLibraries)' == ''">$(MSBuildThisFileDirectory)../ios/</ParadiseWebGPUIosLibraries>
+        <_ParadiseWebGPUIosSlice Condition="$(RuntimeIdentifier.StartsWith('iossimulator-'))">iossimulator</_ParadiseWebGPUIosSlice>
+        <_ParadiseWebGPUIosSlice Condition="$(RuntimeIdentifier.StartsWith('ios-'))">ios-arm64</_ParadiseWebGPUIosSlice>
+    </PropertyGroup>
+    <!-- Keeps every webgpu.h function the binding imports through the native link (generated) -->
+    <Import Project="$(MSBuildThisFileDirectory)Paradise.WebGPU.Native.iOS.g.targets" Condition="'$(_ParadiseWebGPUPlatform)' == 'ios'" />
+    <ItemGroup Condition="'$(_ParadiseWebGPUPlatform)' == 'ios' and '$(_ParadiseWebGPUIosSlice)' != ''">
+        <NativeReference Include="$(ParadiseWebGPUIosLibraries)$(_ParadiseWebGPUIosSlice)/libwebgpu_dawn.a" Kind="Static" ForceLoad="true" IsCxx="true"
+                         Frameworks="Metal QuartzCore IOSurface Foundation CoreFoundation UIKit" />
+    </ItemGroup>
+</Project>

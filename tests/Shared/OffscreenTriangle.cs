@@ -1,4 +1,4 @@
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>
 /// Draws a triangle into an offscreen texture and reads it back: the whole path from instance to mapped buffer, without a window.

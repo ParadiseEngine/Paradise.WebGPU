@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Generates Paradise.WebGPU (raw interop and the C# layer) from Dawn's dawn.json; Program.cs has the usage. -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <RootNamespace>Paradise.WebGPU.Generator</RootNamespace>
+    </PropertyGroup>
+</Project>

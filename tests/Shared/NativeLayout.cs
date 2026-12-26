@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>Compares <see cref="LayoutCheck"/> with the same values from the C compiler, built against the implementation's webgpu.h.</summary>
 internal static class NativeLayout

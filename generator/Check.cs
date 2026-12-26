@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Olve.WebGPU.Generator;
+namespace Paradise.WebGPU.Generator;
 
 /// <summary>
 /// The marshalling check: tests/Shared/MarshalCheck.g.cs and native/init_check.g.c.
@@ -29,7 +29,7 @@ public sealed partial class Api
         var structs = CheckedStructs();
         var cs = new StringBuilder();
         cs.Append($"{Raw.CsBanner}\n\n");
-        cs.Append("using System.Runtime.CompilerServices;\nusing System.Runtime.InteropServices;\nusing Olve.WebGPU.Native;\n\nnamespace Olve.WebGPU.Tests;\n\n");
+        cs.Append("using System.Runtime.CompilerServices;\nusing System.Runtime.InteropServices;\nusing Paradise.WebGPU.Native;\n\nnamespace Paradise.WebGPU.Tests;\n\n");
         cs.Append("/// <summary>Every descriptor the binding marshals, filled with distinct values and read back from native memory; see generator/Check.cs.</summary>\n");
         cs.Append("internal static partial class MarshalCheck\n{\n");
 
@@ -183,7 +183,7 @@ public sealed partial class Api
         var type = _m.Resolve(f.Type);
         return leaf switch
         {
-            Leaf.Handle => $"new global::Olve.WebGPU.{Pascal(type)}(HandleBase + n.Next())",
+            Leaf.Handle => $"new global::Paradise.WebGPU.{Pascal(type)}(HandleBase + n.Next())",
             Leaf.Bool => "true",
             Leaf.Pointer => "HandleBase + n.Next()",
             Leaf.Scalar => $"({Scalar(type)})n.Next()",
@@ -196,14 +196,14 @@ public sealed partial class Api
 
     private string Element(string type) => Category(type) switch
     {
-        "object" => $"global::Olve.WebGPU.{Pascal(type)}",
+        "object" => $"global::Paradise.WebGPU.{Pascal(type)}",
         "structure" => Pascal(type),
         _ => Scalar(type)!,
     };
 
     private string ElementValue(string type) => Category(type) switch
     {
-        "object" => $"new global::Olve.WebGPU.{Pascal(type)}(HandleBase + n.Next())",
+        "object" => $"new global::Paradise.WebGPU.{Pascal(type)}(HandleBase + n.Next())",
         "structure" => $"Make{Pascal(type)}(n)",
         _ => $"({Scalar(type)})n.Next()",
     };

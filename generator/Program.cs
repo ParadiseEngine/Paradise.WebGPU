@@ -1,8 +1,8 @@
 using System.Text.Json.Nodes;
-using Olve.WebGPU.Generator;
+using Paradise.WebGPU.Generator;
 
 // usage: [<dawn.json> [<repo root>]] [--header-check <dir>] [--manifest <api.txt>]
-//   default:        reads dawn/dawn.json and writes src/Olve.WebGPU/Generated/*.g.cs, the public API (Generated/PublicApi.g.txt),
+//   default:        reads dawn/dawn.json and writes src/Paradise.WebGPU/Generated/*.g.cs, the public API (Generated/PublicApi.g.txt),
 //                   tests/Shared/LayoutCheck.g.cs, tests/Shared/MarshalCheck.g.cs, native/layout_check.g.c and native/init_check.g.c
 //                   under the repo root (the current directory)
 //   --header-check: writes the raw layer as webgpu.h's regex generator saw it (desktop types, functions in both headers) to <dir>
@@ -36,7 +36,7 @@ if (Option("--header-check") is { } headerCheckDir)
 
 var raw = new Raw(model, Availability.BindingType, Availability.Web);
 var api = new Api(model, raw);
-var generated = Path.Combine(root, "src", "Olve.WebGPU", "Generated");
+var generated = Path.Combine(root, "src", "Paradise.WebGPU", "Generated");
 Directory.CreateDirectory(generated);
 Write(Path.Combine(generated, "Enums.g.cs"), raw.EmitEnums());
 Write(Path.Combine(generated, "Native.g.cs"), raw.EmitNative());
@@ -54,9 +54,9 @@ Write(Path.Combine(root, "tests", "Shared", "MarshalCheck.g.cs"), marshalCs);
 Write(Path.Combine(root, "native", "init_check.g.c"), initC);
 
 // iOS links Dawn statically and the binding finds its functions by name at run time, so the native linker would drop them:
-// one ReferenceNativeSymbol per imported function keeps them (Olve.WebGPU.Native's build files import this for iOS apps)
+// one ReferenceNativeSymbol per imported function keeps them (Paradise.WebGPU.Native's build files import this for iOS apps)
 var symbols = string.Concat(raw.Functions.Select(f => $"    <ReferenceNativeSymbol Include=\"{f.Name}\" SymbolType=\"Function\" />\n"));
-Write(Path.Combine(root, "src", "Olve.WebGPU.Native", "buildTransitive", "Olve.WebGPU.Native.iOS.g.targets"),
+Write(Path.Combine(root, "src", "Paradise.WebGPU.Native", "buildTransitive", "Paradise.WebGPU.Native.iOS.g.targets"),
     $"<!-- {Raw.Banner[3..]} -->\n<Project>\n  <ItemGroup>\n{symbols}  </ItemGroup>\n</Project>\n");
 
 // The whole generated public API, one line per member: CI fails on any diff against the committed file, so every API change shows in review

@@ -3,7 +3,7 @@
 # usage: run-ios-tests.sh <path to the .app>    (a Mac with Xcode)
 set -euo pipefail
 app="$1"
-bundle=dev.olve.webgpu.tests
+bundle=dev.paradise.webgpu.tests
 
 udid="$(xcrun simctl list devices available -j | python3 -c '
 import json, sys

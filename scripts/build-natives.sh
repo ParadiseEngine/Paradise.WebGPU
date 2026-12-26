@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Links Dawn's static library into the shared library the binding loads, and builds the layout checker the tests use.
-#   artifacts/native/<rid>/        webgpu_dawn: what Olve.WebGPU.Native packs
+#   artifacts/native/<rid>/        webgpu_dawn: what Paradise.WebGPU.Native packs
 #   artifacts/layout-check/<rid>/  webgpu_layout_check: test-only, compares struct layouts and enum values with the C compiler,
 #                                  and the C++-only DawnInstanceDescriptor with the C++ compiler
 # Run download-dawn.sh first.

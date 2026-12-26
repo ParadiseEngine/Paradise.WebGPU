@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Olve.WebGPU.Native;
+using Paradise.WebGPU.Native;
 
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>
 /// Dawn native's C++ DawnInstanceDescriptor against the binding's layout, from native/dawn_layout_check.cpp built by each platform's

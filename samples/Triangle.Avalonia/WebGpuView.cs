@@ -2,9 +2,9 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
-using Olve.WebGPU;
+using Paradise.WebGPU;
 using Triangle.Desktop;
-using Color = Olve.WebGPU.Color;
+using Color = Paradise.WebGPU.Color;
 
 namespace Triangle.Avalonia;
 

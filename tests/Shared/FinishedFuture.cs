@@ -1,4 +1,4 @@
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>A request's future, waited on after the request has finished: WaitAny with no timeout, which needs no instance feature.</summary>
 internal static class FinishedFuture

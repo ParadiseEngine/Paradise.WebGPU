@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
-using Olve.WebGPU;
+using Paradise.WebGPU;
 using Triangle;
 
 // The triangle on a canvas, through emdawnwebgpu. main.js drives the frames with requestAnimationFrame.

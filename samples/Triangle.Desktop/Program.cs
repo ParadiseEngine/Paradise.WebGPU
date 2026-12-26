@@ -1,4 +1,4 @@
-using Olve.WebGPU;
+using Paradise.WebGPU;
 using Silk.NET.GLFW;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
@@ -21,7 +21,7 @@ if (GetOption("--glfw-platform") is { } platform)
 var options = WindowOptions.Default with
 {
     Size = new Vector2D<int>(640, 480),
-    Title = "Olve.WebGPU triangle",
+    Title = "Paradise.WebGPU triangle",
     API = GraphicsAPI.None,
 };
 using var window = Window.Create(options);
