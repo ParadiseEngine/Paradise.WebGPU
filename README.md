@@ -1,5 +1,18 @@
 # Paradise.WebGPU
 
+> **Not an official Olve package.** Paradise.WebGPU is [ParadiseEngine](https://github.com/ParadiseEngine)'s fork of [Olve.WebGPU](https://github.com/OliverVea/Olve.WebGPU) by Oliver Vea, forked at its version 0.2.2. It is not affiliated with or endorsed by its author. Report problems with these packages [here](https://github.com/ParadiseEngine/Paradise.WebGPU/issues), not upstream.
+
+## Differences from upstream
+
+- **Names:** the packages are `Paradise.WebGPU`, `Paradise.WebGPU.Native` and `Paradise.WebGPU.Browser`, and the namespace is `Paradise.WebGPU`. Nothing else in the API was renamed, so moving from `Olve.WebGPU` is a change of package references and `using` lines.
+- **Every Dawn release, by itself:** upstream releases a new Dawn by itself only when the public API is unchanged, and otherwise waits for a person. Here [`release.yml`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/.github/workflows/release.yml) moves to each Dawn release daily, regenerates, runs the whole CI and publishes, whether the API changed or not. See [Releases and versions](#releases-and-versions).
+- **Versions** go on from upstream's 0.2.2: the first release here is 0.3.0.
+- **Desktop decides a release:** win-x64, linux-x64, linux-arm64, osx-arm64 and osx-x64 must build and pass. Android, iOS and the browser are built and checked as upstream does, and reported, but a release doesn't wait for them.
+
+The binding itself, its generator and its checks are upstream's work. The rest of this README is upstream's, with the names changed.
+
+## What it is
+
 A faithful C# mapping of WebGPU, generated from Dawn's `dawn.json` (the source of `webgpu.h`). The same assembly runs on desktop, through Dawn, and in the browser, through Emscripten's emdawnwebgpu.
 
 - **Faithful:** the objects, methods, descriptors and enums of `webgpu.h`, with C# names. Descriptors are structs with webgpu.h's defaults, arrays and strings are spans, and requests (`RequestAdapter`, `MapAsync`, ...) return a task of their callback's arguments: `RequestAdapterResult` has the `Status`, the `Adapter` and the `Message`, with `IsSuccess` and `TryGetValue(out adapter)`.
@@ -136,14 +149,40 @@ dotnet run --project generator                           # regenerate
 dotnet run --project generator -- --manifest api.txt     # also write the 80/20 subset of the public API
 ```
 
-`.github/workflows/dawn-bump.yml` moves to each new Dawn release by itself (daily). When the public API is unchanged, it releases the next patch through `publish.yml`, after the whole CI run passes, and fast-forwards main to the bump. When the API changes, it opens an issue instead, since that's not a patch. By hand:
+[`release.yml`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/.github/workflows/release.yml) moves to each new Dawn release by itself (below). The same steps by hand, for a pull request:
 
 1. Update `DAWN_TAG` and `DAWN_COMMIT` in `dawn/version.env`.
 2. Fetch `src/dawn/dawn.json` at that commit into `dawn/`, and regenerate.
 3. Review the diff of `src/Paradise.WebGPU/Generated/PublicApi.g.txt`.
 4. Replace `src/Paradise.WebGPU.Browser/port/emdawnwebgpu.remoteport.py` with the release's `emdawnwebgpu-<tag>.remoteport.py`. CI checks it against `DAWN_TAG`.
-5. Run the tests on each platform. The layout check compares 983 sizes, offsets and enum values with the C compiler's.
+5. Run the tests on each platform. The layout check compares every struct size, field offset and enum value (986 of them at Dawn v20261225.195847) with the C compiler's.
+
+## Releases and versions
+
+No person releases this. Every day at 10:30 UTC, [`release.yml`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/.github/workflows/release.yml):
+
+1. **Finds what to release.** When Dawn has a newer release with every archive the build downloads, it moves the pin to it, fetches that release's `dawn.json` and emdawnwebgpu port, regenerates, compiles the binding, and commits the result as a candidate. When there is no newer release but the pin was never released (the first release, or a pin a person moved in a pull request), the candidate is `main` as it is. Otherwise there is nothing to do.
+2. **Runs the whole CI on the candidate**, building the packages with the version below.
+3. **Releases, if every desktop lane passed:** fast-forwards `main` to the candidate, tags `v<version>`, publishes a GitHub release with the three packages attached, and pushes them to nuget.org. The release notes and each package's release notes name the Dawn release it wraps; the GitHub release also lists the public members added and removed, and how the Android, iOS and browser lanes went.
+4. **If anything failed, publishes nothing** and opens an issue labelled `dawn-bump`. There is one such issue: the next failing run rewrites it (commenting only when the Dawn release or what fails is new), and the run that gets a release through closes it. Each run starts again from Dawn's newest release, so a release that could not be taken is skipped once a later one can. To fix a failure, change the generator or the code on `main` through a pull request.
+
+The version ([`scripts/next-version.sh`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/scripts/next-version.sh)):
+
+| Since the last release | Version | Example |
+|---|---|---|
+| The public API is the same | the next patch | 0.3.0 → 0.3.1 |
+| The public API changed | the next minor | 0.3.1 → 0.4.0 |
+
+The public API is the same when two things are unchanged: `Generated/PublicApi.g.txt`, which has every generated public member on a line, and the hand-written sources in `src/Paradise.WebGPU/`. While the major version is 0, a minor version may also remove or change members, because Dawn does: read the release's list before updating across a minor. A patch never changes the API. The three packages always have the same version.
+
+A change that isn't a Dawn release (a fix to the generator, a new hand-written type) goes out with the next Dawn release, usually within a day or two. To release it at once, or to choose the version (1.0.0, a prerelease), run `release.yml` by hand on `main` with **publish** ticked and, for a chosen version, **version** filled in.
+
+A run by hand without **publish**, or on any branch but `main`, is a dry run: it does everything on the branch it was started on except the tag, the release and nuget.org, and leaves a draft release with the packages to look at.
+
+nuget.org is reached by [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing), as ParadiseEngine's other repositories do: no key is stored. It needs the repository variable `NUGET_USER` (the nuget.org user that owns the packages) and a trusted publishing policy on nuget.org for this repository and the workflow file `release.yml`. Without the variable, a release is the tag and the GitHub release only.
+
+The branches `dawn/v*` are the workflow's candidates: it rewrites and deletes them, so don't work on them. It pushes to `main` itself, so a rule that requires pull requests on `main` must let GitHub Actions through.
 
 ## License
 
-MIT. `Paradise.WebGPU.Native` is `MIT AND BSD-3-Clause AND Apache-2.0`, because it also ships Dawn and code that Dawn links in. DXC comes from Microsoft's package, under Microsoft's licenses. See [THIRD_PARTY_NOTICES.md](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/THIRD_PARTY_NOTICES.md).
+MIT, as upstream: Olve.WebGPU is © Oliver Vea ([LICENSE](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/LICENSE)), and the changes made here are under the same license. `Paradise.WebGPU.Native` is `MIT AND BSD-3-Clause AND Apache-2.0`, because it also ships Dawn and code that Dawn links in. DXC comes from Microsoft's package, under Microsoft's licenses. See [THIRD_PARTY_NOTICES.md](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/THIRD_PARTY_NOTICES.md).

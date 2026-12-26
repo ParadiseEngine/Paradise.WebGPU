@@ -58,7 +58,7 @@ jobs:
           TARGET: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
         run: |
           source scripts/common.sh
-          # A prerelease, never the latest release; publish.yml only publishes packages for v* releases
+          # A prerelease, never the latest release; the package releases are release.yml's v* ones
           gh release view "$RELEASE" > /dev/null 2>&1 || gh release create "$RELEASE" --prerelease --latest=false --target "$TARGET" \
             --title "Dawn $DAWN_TAG built from source" \
             --notes "Dawn $DAWN_TAG ($DAWN_COMMIT) built by scripts/build-dawn.sh for the RIDs Dawn's releases don't cover. Not a package release: scripts/download-dawn.sh reads these archives." \
