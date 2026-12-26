@@ -26,6 +26,12 @@ name: Release
 # packages) and, on nuget.org, a trusted publishing policy for this repository and this file, release.yml. Without the
 # variable, the packages are on the GitHub release only.
 on:
+  # TEMPORARY, removed before this pull request is ready: workflow_dispatch can't start a workflow that isn't on the
+  # default branch and has never run. A push of this file runs it once (a dry run, like any run that isn't scheduled or
+  # told to publish), which registers it.
+  push:
+    branches: ['pikibun/**']
+    paths: ['.github/workflows/release.yml']
   schedule:
     # Dawn publishes its releases at about 08:00 UTC
     - cron: '30 10 * * *'
