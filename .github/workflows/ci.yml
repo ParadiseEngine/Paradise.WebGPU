@@ -5,14 +5,25 @@ on:
   pull_request:
   push:
     branches: [main]
-  # dawn-bump.yml runs it on a bump that changes the public API
   workflow_dispatch:
+  # release.yml runs it on the commit it is about to release
   workflow_call:
     inputs:
       version:
         description: Package version
         type: string
         required: true
+      ref:
+        description: The commit to build and test (default, the commit the workflow runs on)
+        type: string
+        default: ''
+    outputs:
+      desktop:
+        description: "'success' when every desktop lane passed, which is what a release needs"
+        value: ${{ jobs.result.outputs.desktop }}
+      lanes:
+        description: The lanes a release doesn't wait for, each as name=result
+        value: ${{ jobs.result.outputs.lanes }}
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.version }}
@@ -30,6 +41,8 @@ jobs:
     uses: ./.github/workflows/dawn.yml
     permissions:
       contents: write
+    with:
+      ref: ${{ inputs.ref }}
 
   native:
     name: Native (${{ matrix.rid }})
@@ -52,6 +65,8 @@ jobs:
       PYTHON: ${{ matrix.rid == 'win-x64' && 'python' || 'python3' }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
@@ -145,6 +160,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       # The NDK Dawn's own Android build uses (google/dawn .github/workflows/ci.yml at DAWN_COMMIT)
       - uses: nttld/setup-ndk@v1
         id: ndk
@@ -173,6 +190,8 @@ jobs:
       MSBUILDDISABLENODEREUSE: 1
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
@@ -230,6 +249,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
@@ -264,9 +285,14 @@ jobs:
   pack:
     name: Pack
     needs: [native, android, ios]
+    # Desktop decides: a failed Android or iOS lane still fails the run, but doesn't keep the desktop packages from being
+    # packed and checked
+    if: ${{ !cancelled() && needs.native.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
@@ -278,8 +304,17 @@ jobs:
       - run: find artifacts -type f | sort
       - name: Pack
         run: |
+          # Every desktop library must be there. One of the others missing (its lane failed before it uploaded any) is
+          # packed without, and the lane's failure says so
+          for rid in win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64; do
+            [[ -d "artifacts/native/$rid" ]] || { echo "::error::no natives for $rid"; exit 1; }
+          done
+          allow=
+          for rid in android-arm64 android-x64 ios-arm64 iossimulator; do
+            [[ -d "artifacts/native/$rid" ]] || { echo "::warning::no natives for $rid: Paradise.WebGPU.Native is packed without them"; allow=-p:AllowMissingNatives=true; }
+          done
           for project in src/Paradise.WebGPU src/Paradise.WebGPU.Native src/Paradise.WebGPU.Browser; do
-            dotnet pack $project -c Release -o artifacts/packages -p:Version=$VERSION
+            dotnet pack $project -c Release -o artifacts/packages -p:Version=$VERSION $allow
           done
       - uses: actions/upload-artifact@v7
         with:
@@ -305,6 +340,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
@@ -330,10 +367,13 @@ jobs:
 
   package-check-android:
     name: Package check (android, emulator)
-    needs: pack
+    # android: its layout checker; without it there is nothing to run
+    needs: [pack, android]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
@@ -366,3 +406,38 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: scripts/run-android-tests.sh tests/Paradise.WebGPU.Tests.Android/bin/Release/net11.0-android/dev.paradise.webgpu.tests-Signed.apk
+
+  # What a release waits for, which release.yml reads: the desktop lanes decide (Dawn for linux-arm64, the five natives
+  # with their tests, the packages, and the tests against the packages). Android, iOS and the browser are reported.
+  result:
+    name: Result
+    needs: [dawn, native, android, ios, browser, pack, package-check, package-check-android]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    outputs:
+      desktop: ${{ steps.result.outputs.desktop }}
+      lanes: ${{ steps.result.outputs.lanes }}
+    steps:
+      - id: result
+        env:
+          DAWN: ${{ needs.dawn.result }}
+          NATIVE: ${{ needs.native.result }}
+          PACK: ${{ needs.pack.result }}
+          PACKAGE_CHECK: ${{ needs.package-check.result }}
+          ANDROID: ${{ needs.android.result }}
+          ANDROID_EMULATOR: ${{ needs.package-check-android.result }}
+          IOS: ${{ needs.ios.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          desktop=success
+          for result in "$DAWN" "$NATIVE" "$PACK" "$PACKAGE_CHECK"; do
+            [[ "$result" == success ]] || desktop=failure
+          done
+          lanes="android=$ANDROID android-emulator=$ANDROID_EMULATOR ios=$IOS browser=$BROWSER"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+          {
+            echo "Desktop, which decides a release: **$desktop** (dawn=$DAWN native=$NATIVE pack=$PACK package-check=$PACKAGE_CHECK)"
+            echo
+            echo "Reported, not waited for: $lanes"
+          } >> "$GITHUB_STEP_SUMMARY"

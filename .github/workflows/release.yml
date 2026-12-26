@@ -1,0 +1,425 @@
+name: Release
+
+# Follows Dawn's releases and publishes the packages, with no person involved. Every day, and by hand:
+#
+#   1. What to release (prepare).
+#        Dawn has a newer release, with every archive the build downloads: move the pin (dawn/version.env) to it, fetch its
+#        dawn.json and emdawnwebgpu port, regenerate, compile the binding, and commit that as the candidate, on dawn/<tag>.
+#        No newer release, but the newest v* tag wraps another Dawn than the pin (or there is no tag yet): the candidate is
+#        the branch as it is. That's the first release, a pin a person moved, and a run that died between steps 4's parts.
+#        Neither: nothing to do.
+#   2. Its version (scripts/next-version.sh): the next patch when the public API is the same as in the last release, the
+#      next minor when it changed.
+#   3. The whole of ci.yml on the candidate, which builds the packages with that version.
+#   4. When every desktop lane passed (Android, iOS and the browser are reported, and don't decide): fast-forward the
+#      branch to the candidate, tag v<version>, publish the GitHub release with the packages attached, and push them to
+#      nuget.org.
+#   5. When something failed: nothing is published, and the one open issue labelled dawn-bump is opened, or updated.
+#      The next run starts again from the newest Dawn release, and closes the issue when a release goes through.
+#
+# Only a scheduled run, or a manual one on the default branch with "publish" ticked, does the tag, the release and
+# nuget.org. Any other run is a dry run: all the rest, on the branch it was started on, and a draft release (no tag) with
+# the packages. The candidate branches dawn/v* are this workflow's: each run rewrites and deletes them.
+#
+# nuget.org: trusted publishing, as ParadiseEngine's other repositories do (NuGet/login trades the job's OIDC token for
+# a short-lived key; no secret is stored). It needs the repository variable NUGET_USER (the nuget.org user that owns the
+# packages) and, on nuget.org, a trusted publishing policy for this repository and this file, release.yml. Without the
+# variable, the packages are on the GitHub release only.
+on:
+  schedule:
+    # Dawn publishes its releases at about 08:00 UTC
+    - cron: '30 10 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish: the tag, the GitHub release and nuget.org (on the default branch only). Off: a dry run'
+        type: boolean
+        default: false
+      version:
+        description: 'Release the branch as it is as this version, such as 0.4.0, whatever Dawn has (empty: follow Dawn)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# One at a time on a branch; a second run waits
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  prepare:
+    name: Find what to release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      publish: ${{ steps.decide.outputs.publish }}
+      dawn: ${{ steps.decide.outputs.dawn }}
+      branch: ${{ steps.candidate.outputs.branch }}
+      sha: ${{ steps.candidate.outputs.sha }}
+      version: ${{ steps.candidate.outputs.version }}
+      api: ${{ steps.candidate.outputs.api }}
+      last: ${{ steps.candidate.outputs.last }}
+      last_dawn: ${{ steps.candidate.outputs.last_dawn }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Decide what this run does
+        id: decide
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || (inputs.publish && github.ref_name == github.event.repository.default_branch) }}
+          GIVEN_VERSION: ${{ inputs.version }}
+        run: |
+          # First, so that a run that fails below is still reported as what it was
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          source scripts/common.sh
+          eval "$(scripts/next-version.sh)"
+          echo "The pin: Dawn $DAWN_TAG. The last release: ${last:-none}${last_dawn:+, which wraps Dawn $last_dawn}."
+          if [[ -n "$GIVEN_VERSION" ]]; then
+            [[ "$GIVEN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::'$GIVEN_VERSION' is not a package version"; exit 1; }
+            echo "Releasing the branch as it is, as $GIVEN_VERSION"
+            echo "action=given" >> "$GITHUB_OUTPUT"
+            echo "dawn=$DAWN_TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="$(gh release view -R google/dawn --json tagName --jq .tagName)"
+          assets="$(gh release view -R google/dawn "$tag" --json assets --jq '.assets[].name')"
+          # The commit is in the asset names (dawn-headers-<commit>.tar.gz)
+          commit="$(sed -nE 's/^dawn-headers-([0-9a-f]{40})\.tar\.gz$/\1/p' <<< "$assets")"
+          echo "Dawn's latest release: $tag (${commit:-no headers archive yet})"
+          # Tags are v<yyyymmdd>.<hhmmss>, so they sort as strings
+          newer=
+          if [[ "$tag" > "$DAWN_TAG" ]]; then
+            newer=$tag
+            [[ -n "$commit" ]] || newer=
+            for asset in "Dawn-$commit-windows-latest-Release.tar.gz" "Dawn-$commit-ubuntu-latest-Release.tar.gz" \
+                         "Dawn-$commit-macos-latest-Release.tar.gz" "Dawn-$commit-macos-15-intel-Release.tar.gz" \
+                         "dawn-android-$commit.tar.gz" "dawn-apple-$commit.xcframework.tar.gz" "emdawnwebgpu-$tag.remoteport.py"; do
+              grep -qxF "$asset" <<< "$assets" || { echo "::notice::Dawn $tag has no $asset yet: not moving to it in this run"; newer=; }
+            done
+          fi
+          if [[ -n "$newer" ]]; then
+            echo "action=bump" >> "$GITHUB_OUTPUT"
+            echo "dawn=$tag" >> "$GITHUB_OUTPUT"
+            echo "dawn_commit=$commit" >> "$GITHUB_OUTPUT"
+          elif [[ "$DAWN_TAG" != "$last_dawn" ]]; then
+            echo "The pin is current, and no release wraps it yet: releasing the branch as it is"
+            echo "action=current" >> "$GITHUB_OUTPUT"
+            echo "dawn=$DAWN_TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing to do: the pin, Dawn $DAWN_TAG, is the latest release, and $last wraps it"
+            echo "action=none" >> "$GITHUB_OUTPUT"
+            echo "dawn=$DAWN_TAG" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-dotnet@v5
+        if: steps.decide.outputs.action == 'bump'
+        with:
+          global-json-file: global.json
+      - name: Move the pin and regenerate
+        if: steps.decide.outputs.action == 'bump'
+        env:
+          TAG: ${{ steps.decide.outputs.dawn }}
+          COMMIT: ${{ steps.decide.outputs.dawn_commit }}
+        run: |
+          sed -i -E "s/^DAWN_TAG=.*/DAWN_TAG=$TAG/; s/^DAWN_COMMIT=.*/DAWN_COMMIT=$COMMIT/" dawn/version.env
+          curl -sSfL "https://raw.githubusercontent.com/google/dawn/$COMMIT/src/dawn/dawn.json" -o dawn/dawn.json
+          curl -sSfL "https://github.com/google/dawn/releases/download/$TAG/emdawnwebgpu-$TAG.remoteport.py" -o src/Paradise.WebGPU.Browser/port/emdawnwebgpu.remoteport.py
+          dotnet run --project generator -c Release
+          git status --short
+      # In a minute here rather than in every lane
+      - name: Compile the regenerated binding
+        if: steps.decide.outputs.action == 'bump'
+        run: dotnet build src/Paradise.WebGPU -c Release
+      - name: Commit the candidate, and work out its version
+        id: candidate
+        if: steps.decide.outputs.action != 'none'
+        env:
+          ACTION: ${{ steps.decide.outputs.action }}
+          PUBLISH: ${{ steps.decide.outputs.publish }}
+          TAG: ${{ steps.decide.outputs.dawn }}
+          GIVEN_VERSION: ${{ inputs.version }}
+          ON_DEFAULT_BRANCH: ${{ github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" == bump ]]; then
+            old="$(git show HEAD:dawn/version.env | sed -nE 's/^DAWN_TAG=(.*)$/\1/p')"
+            # Each run on the default branch rewrites dawn/<tag>; a run elsewhere gets a branch of its own
+            branch="dawn/$TAG"
+            [[ "$ON_DEFAULT_BRANCH" == true ]] || branch="dawn/$TAG-run-$GITHUB_RUN_ID"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -q -m "chore(dawn): bump Dawn to $TAG (was $old)"
+            git push -q --force origin "HEAD:refs/heads/$branch"
+            echo "branch=$branch" >> "$GITHUB_OUTPUT"
+            if [[ "$ON_DEFAULT_BRANCH" == true ]]; then
+              # The candidates earlier runs left when they failed: this one replaces them
+              git ls-remote --heads origin 'dawn/v*' | sed -E 's|^.*refs/heads/||' | { grep -E '^dawn/v[0-9]+\.[0-9]+$' || true; } | { grep -vxF "$branch" || true; } \
+                | while read -r stale; do echo "deleting the stale candidate $stale"; git push -q origin --delete "$stale" || true; done
+            fi
+          fi
+          eval "$(scripts/next-version.sh)"
+          [[ -z "$GIVEN_VERSION" ]] || version="$GIVEN_VERSION"
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "version=$version"
+            echo "api=$api"
+            echo "last=$last"
+            echo "last_dawn=$last_dawn"
+          } >> "$GITHUB_OUTPUT"
+          scripts/next-version.sh --api-diff > "$RUNNER_TEMP/api.diff"
+          {
+            echo "### ${TAG:+Dawn $TAG as }v$version$([[ "$PUBLISH" == true ]] || echo ' (dry run: no tag, no release, nothing on nuget.org)')"
+            echo
+            echo "- What: \`$ACTION\` (bump: the pin moved in this run; current: the pin was already there and unreleased; given: a version given by hand)"
+            echo "- The candidate: $(git rev-parse HEAD)${branch:+ on \`$branch\`}"
+            echo "- The last release: ${last:-none}${last_dawn:+ (Dawn $last_dawn)}"
+            echo "- The public API since then: **$api**, $(grep -c '^+' "$RUNNER_TEMP/api.diff" || true) members added and $(grep -c '^-' "$RUNNER_TEMP/api.diff" || true) removed or changed"
+            echo "- The version: **$version**"
+            if [[ -s "$RUNNER_TEMP/api.diff" ]]; then
+              echo
+              echo '```diff'
+              head -c 20000 "$RUNNER_TEMP/api.diff"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    needs: prepare
+    if: needs.prepare.outputs.action != 'none'
+    uses: ./.github/workflows/ci.yml
+    # ci.yml's first job publishes Dawn's source build for linux-arm64 (dawn.yml)
+    permissions:
+      contents: write
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  release:
+    name: Release
+    needs: [prepare, ci]
+    # Desktop decides: ci.yml's other lanes may have failed, which makes needs.ci.result a failure too
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.action != 'none' && needs.ci.outputs.desktop == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      ACTION: ${{ needs.prepare.outputs.action }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      API: ${{ needs.prepare.outputs.api }}
+      LAST: ${{ needs.prepare.outputs.last }}
+      LAST_DAWN: ${{ needs.prepare.outputs.last_dawn }}
+      LANES: ${{ needs.ci.outputs.lanes }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - name: Write the release notes
+        run: |
+          source scripts/common.sh
+          scripts/next-version.sh --api-diff > "$RUNNER_TEMP/api.diff"
+          added="$(grep -c '^+' "$RUNNER_TEMP/api.diff" || true)"
+          removed="$(grep -c '^-' "$RUNNER_TEMP/api.diff" || true)"
+          {
+            echo "Wraps Dawn **[$DAWN_TAG](https://github.com/google/dawn/releases/tag/$DAWN_TAG)** (google/dawn@$DAWN_COMMIT)${LAST_DAWN:+; $LAST wrapped Dawn $LAST_DAWN}."
+            echo
+            case "$API" in
+              first) echo "The first release of Paradise.WebGPU, a fork of [Olve.WebGPU](https://github.com/OliverVea/Olve.WebGPU). Since Olve.WebGPU 0.2.2, where it forked: the package ids and the namespace are \`Paradise.WebGPU\`, and the generated public API has $added members more and $removed removed or changed." ;;
+              same) echo "The public API is the same as in $LAST." ;;
+              changed) echo "The public API changed since $LAST: the generated API has $added members more and $removed removed or changed$([[ "$added$removed" != 00 ]] || echo ' (the change is in the hand-written sources)')." ;;
+            esac
+            if [[ -s "$RUNNER_TEMP/api.diff" ]]; then
+              echo
+              echo "<details><summary>The generated public API: +$added −$removed</summary>"
+              echo
+              echo '```diff'
+              head -c 60000 "$RUNNER_TEMP/api.diff"
+              echo '```'
+              echo
+              echo "</details>"
+            fi
+            echo
+            echo "Checked by [this run]($RUN_URL):"
+            echo "- Desktop, which decides a release (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64: the layout check against the C compiler, the tests, and the tests again from the packages): passed"
+            for lane in $LANES; do
+              case "${lane#*=}" in
+                success) echo "- ${lane%%=*}: passed" ;;
+                *) echo "- ${lane%%=*}: **${lane#*=}**. A release doesn't wait for this lane: its platform is unchecked in this version, and its libraries may be missing from Paradise.WebGPU.Native" ;;
+              esac
+            done
+            echo
+            echo "Packages, attached below: \`Paradise.WebGPU\`, \`Paradise.WebGPU.Native\` and \`Paradise.WebGPU.Browser\` $VERSION."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          ls -l packages
+      # Fast-forward only: if the branch moved since the run started, this fails, and the next run starts from it again
+      - name: Fast-forward ${{ github.ref_name }} to the candidate
+        if: needs.prepare.outputs.action == 'bump'
+        run: |
+          git push origin "$SHA:refs/heads/$GITHUB_REF_NAME" || { echo "::error::$GITHUB_REF_NAME moved since this run started: nothing is released, and the next run starts from it again"; exit 1; }
+          git push -q origin --delete "$BRANCH" || true
+      # Made with GITHUB_TOKEN, so the tag and the release start no workflow
+      - name: Tag v${{ needs.prepare.outputs.version }} and publish the GitHub release with the packages
+        if: needs.prepare.outputs.publish == 'true'
+        run: |
+          prerelease=
+          [[ "$VERSION" != *-* ]] || prerelease=--prerelease
+          gh release create "v$VERSION" --target "$SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" $prerelease packages/*.nupkg
+      # A draft has no tag, and only people who can push see it. One a version: the last dry run's goes first
+      - name: 'Dry run: a draft release with the packages, and no tag'
+        if: needs.prepare.outputs.publish != 'true'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" \
+            | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create "v$VERSION" --draft --target "$SHA" --title "v$VERSION (a dry run's draft: delete it)" --notes-file "$RUNNER_TEMP/notes.md" packages/*.nupkg
+          echo "::notice::Dry run: v$VERSION is a draft release with the packages. No tag, nothing on nuget.org."
+
+  nuget:
+    name: Push to nuget.org
+    needs: [prepare, release]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.prepare.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - name: Without NUGET_USER, the packages are on the GitHub release only
+        if: vars.NUGET_USER == ''
+        run: echo "::warning::The repository variable NUGET_USER isn't set, so nothing is pushed to nuget.org. v${{ needs.prepare.outputs.version }}'s packages are on its GitHub release."
+      - uses: actions/download-artifact@v8
+        if: vars.NUGET_USER != ''
+        with:
+          name: packages
+          path: packages
+      - name: Log in to nuget.org (OIDC, for a short-lived key)
+        id: login
+        if: vars.NUGET_USER != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push to nuget.org
+        if: vars.NUGET_USER != ''
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  # One issue for a branch's runs, found by its label and a marker in its text: opened when a run fails, rewritten by the
+  # runs that fail after it (with a comment only when the Dawn release or what fails changes), closed by the run that passes
+  report:
+    name: Report
+    needs: [prepare, ci, release, nuget]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+      actions: read
+    env:
+      PREPARE: ${{ needs.prepare.result }}
+      ACTION: ${{ needs.prepare.outputs.action }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+      DAWN: ${{ needs.prepare.outputs.dawn }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CI: ${{ needs.ci.result }}
+      DESKTOP: ${{ needs.ci.outputs.desktop }}
+      LANES: ${{ needs.ci.outputs.lanes }}
+      RELEASE: ${{ needs.release.result }}
+      NUGET: ${{ needs.nuget.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open, update or close the issue
+        run: |
+          set -euo pipefail
+          for result in "$PREPARE" "$CI" "$RELEASE" "$NUGET"; do
+            [[ "$result" != cancelled ]] || { echo "The run was cancelled: no report"; exit 0; }
+          done
+          if [[ "$PREPARE" != success ]]; then stage=prepare
+          elif [[ "$ACTION" == none ]]; then echo "Nothing was due: no report"; exit 0
+          elif [[ "$DESKTOP" != success ]]; then stage=desktop
+          elif [[ "$RELEASE" != success ]]; then stage=release
+          elif [[ "$NUGET" == failure ]]; then stage=nuget
+          elif grep -qE '=(failure|cancelled)' <<< "$LANES"; then stage=lanes
+          else stage=passed
+          fi
+          where=
+          [[ "$PUBLISH" == true ]] || where=" (a dry run on $GITHUB_REF_NAME)"
+          marker="<!-- release.yml on $GITHUB_REF -->"
+          number="$(gh issue list --state open --label dawn-bump --limit 100 --json number,body | jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))][0].number // empty')"
+
+          if [[ "$stage" == passed ]]; then
+            echo "The run passed${number:+: closing #$number}"
+            [[ -z "$number" ]] || gh issue close "$number" --comment "Dawn $DAWN went through as v$VERSION$where: $RUN_URL"
+            exit 0
+          fi
+
+          published="Nothing was published."
+          next="The next run (daily at 10:30 UTC, or by hand) starts again from Dawn's newest release, rewrites this issue if it fails too, and closes it when a release goes through. To fix it, change the generator or the code on \`$GITHUB_REF_NAME\` through a pull request.${BRANCH:+ What this run tested is on the branch \`$BRANCH\`, which the next run rewrites: don't work on it.}"
+          case "$stage" in
+            prepare)
+              title="Dawn ${DAWN:-(unknown)} can't be regenerated$where"
+              what="Moving to Dawn ${DAWN:-(unknown)} failed before any test ran: finding the release, fetching its \`dawn.json\` and emdawnwebgpu port, running the generator, or compiling the binding it wrote. Most often the generator can't read something new in \`dawn.json\`." ;;
+            desktop)
+              title="Dawn $DAWN fails the desktop checks$where"
+              what="Dawn $DAWN regenerated and compiled, but a desktop lane failed (linux-arm64's Dawn build, a platform's natives, layout check or tests, the packages, or the tests from the packages)." ;;
+            release)
+              title="Dawn $DAWN passed, but releasing v$VERSION failed$where"
+              what="Every desktop lane passed, and then the release step failed: the fast-forward of \`$GITHUB_REF_NAME\` (it moved during the run), the tag, or the GitHub release."
+              next="The next run finds the pin unreleased and releases it. Nothing to do unless it fails again." ;;
+            nuget)
+              title="v$VERSION is released here, but not on nuget.org"
+              what="v$VERSION is tagged, and its packages are on its GitHub release, but the push to nuget.org failed. Check the trusted publishing policy on nuget.org (this repository, the workflow file \`release.yml\`) and the repository variable \`NUGET_USER\`."
+              published="v$VERSION: the tag and the GitHub release with the packages. Nothing on nuget.org."
+              next="Run the failed job of that run again (\"Re-run failed jobs\"): it pushes the same packages. No later run pushes this version. Close this issue by hand." ;;
+            lanes)
+              title="v$VERSION is released, but a lane that doesn't decide a release failed$where"
+              what="Dawn $DAWN went through as v$VERSION on the desktop lanes. Of the others: $LANES. That platform is unchecked in v$VERSION, and its libraries may be missing from Paradise.WebGPU.Native."
+              published="v$VERSION."
+              next="The next release's run closes this issue if those lanes pass again." ;;
+          esac
+          [[ "$PUBLISH" == true ]] || published="Nothing: a dry run."
+          {
+            echo "$marker"
+            echo "<!-- state: $DAWN $stage -->"
+            echo "$what"
+            echo
+            echo "**Run:** $RUN_URL ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            echo
+            echo "**Failed jobs:**"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --paginate --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"' || echo "- (see the run)"
+            echo
+            echo "**Published:** $published"
+            echo
+            echo "**Next:** $next"
+            echo
+            echo "_Written by \`release.yml\`. There is one such issue for a branch: each failing run rewrites it._"
+          } > "$RUNNER_TEMP/issue.md"
+          cat "$RUNNER_TEMP/issue.md" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -n "$number" ]]; then
+            before="$(gh issue view "$number" --json body --jq .body | grep -m1 -F '<!-- state: ' || true)"
+            gh issue edit "$number" --title "$title" --body-file "$RUNNER_TEMP/issue.md"
+            # A comment notifies: only when what fails is new
+            [[ "$before" == "<!-- state: $DAWN $stage -->" ]] || gh issue comment "$number" --body "Now: $title. $RUN_URL"
+            echo "Updated #$number"
+          else
+            gh label create dawn-bump --description "release.yml: a Dawn release that isn't released here" --color D93F0B --force
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --label dawn-bump
+          fi

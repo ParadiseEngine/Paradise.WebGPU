@@ -5,6 +5,11 @@ name: Dawn
 # archive is already published is skipped, so this takes seconds unless the pin changed.
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: The commit whose pin to build (default, the commit the workflow runs on)
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -24,6 +29,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - name: Look for the published archive
         id: published
         run: |
@@ -47,8 +54,8 @@ jobs:
         env:
           RELEASE: ${{ steps.published.outputs.release }}
           ARCHIVE: ${{ steps.published.outputs.archive }}
-          # The commit that pins it (on a PR, its head rather than the merge commit)
-          TARGET: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The commit that pins it (a release's candidate; on a PR, its head rather than the merge commit)
+          TARGET: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
         run: |
           source scripts/common.sh
           # A prerelease, never the latest release; publish.yml only publishes packages for v* releases
