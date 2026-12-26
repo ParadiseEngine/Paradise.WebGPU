@@ -1,6 +1,6 @@
 # Paradise.WebGPU for agents
 
-A faithful C# mapping of WebGPU, generated from Dawn's `dawn.json`. The README describes the packages, platforms and known gaps.
+A faithful C# mapping of WebGPU, generated from Dawn's `dawn.json`. ParadiseEngine's fork of OliverVea/Olve.WebGPU: the README says what differs, and describes the packages, platforms, known gaps, releases and versions.
 
 ## Layout
 
@@ -10,7 +10,7 @@ A faithful C# mapping of WebGPU, generated from Dawn's `dawn.json`. The README d
 - `native/`: the layout checker: struct layouts and enum values (`layout_check.g.c`), webgpu.h's `*_INIT` defaults (`init_check.g.c`), and the C++ layout of `DawnInstanceDescriptor` (`dawn_layout_check.cpp`, desktop only). `tests/Shared/`: code shared by the desktop tests and the browser tests, including the generated `MarshalCheck.g.cs` (generator/Check.cs), which checks every field ToNative writes and FromNative reads.
 - `benchmarks/`: BenchmarkDotNet, run off-cadence (locally or on a GPU machine).
 - `dawn/version.env`: the Dawn pin, the exact `Microsoft.Direct3D.DXC` version, and the manylinux_2_28 image Linux natives are linked in. Scripts, CI and package metadata read it.
-- Dawn's releases have no linux-arm64 build: `.github/workflows/dawn.yml` (ci.yml's first job) builds it from source with `scripts/build-dawn.sh` when the pin changes and publishes it on this repo's prerelease `dawn-<commit>`. `dawn-bump.yml` moves the pin to each new Dawn release daily and, if the public API is unchanged, releases the next patch through `publish.yml` on the branch `dawn/<tag>`.
+- Dawn's releases have no linux-arm64 build: `.github/workflows/dawn.yml` (ci.yml's first job) builds it from source with `scripts/build-dawn.sh` when the pin changes and publishes it on this repo's prerelease `dawn-<commit>`. `release.yml` moves the pin to each new Dawn release daily, runs the whole of `ci.yml` on that candidate (branch `dawn/<tag>`, which it rewrites and deletes) and, if the desktop lanes pass, fast-forwards `main`, tags and publishes. `scripts/next-version.sh` is the version rule: the next patch when the public API is unchanged since the last release, the next minor when it changed. A failure publishes nothing and opens or rewrites the one issue labelled `dawn-bump`.
 - `src/Paradise.WebGPU.Native/buildTransitive/`: copies DXC next to `webgpu_dawn.dll` for package consumers. `build/ProjectNatives.targets` does the same for this repo's tests and samples, and also copies `artifacts/native`.
 
 ## Commands
@@ -32,7 +32,10 @@ scripts/run-ios-tests.sh <app>                             # tests/Paradise.WebG
 
 ## Publishing
 
-- Agents land their own changes without review: push to `main` once the checks under Commands pass. CI runs on the push.
+- Every change by a person or an agent goes through a pull request, opened as a draft at the first commit and made ready when its checks pass. The repository's owner merges: never push to `main`, merge, or queue an automatic merge yourself. (Upstream let agents push to `main`; this fork doesn't.)
+- The one exception is `release.yml`'s own commits: the Dawn bump it fast-forwards `main` to after the whole CI passed on it.
+- Never publish by hand, and never from a branch: no `dotnet nuget push`, no `v*` tag, no GitHub release. A version under a package id can't be taken back from nuget.org. To try the release flow, run `release.yml` on your branch (a dry run: it leaves a draft release, and can't tag or reach nuget.org from there).
+- A change to the public API needs no version of its own: the next release's version follows from `Generated/PublicApi.g.txt` and the hand-written sources (`scripts/next-version.sh`).
 
 ## Rules
 
@@ -40,4 +43,6 @@ scripts/run-ios-tests.sh <app>                             # tests/Paradise.WebG
 - Callers need no `unsafe`. Tests and samples build with `AllowUnsafeBlocks=false`; only the web sample enables it, for the JSExport generator's output.
 - Generated files use LF. CI regenerates on Linux and fails on any diff.
 - A change to the C side of the layout checker must build on all three platforms: Windows exports its functions explicitly (`scripts/build-natives-windows.cmd`).
-- `publish.yml` pushes to nuget.org. It only runs on a published GitHub release or a manual dispatch, so don't create releases or tags to test it. It skips releases whose tag doesn't start with `v` (the `dawn-<commit>` prereleases).
+- `release.yml` is the only thing that tags `v*` and pushes to nuget.org, and only from the default branch (scheduled, or by hand with publish ticked). The `dawn-<commit>` prereleases are Dawn's source builds for linux-arm64, not package releases.
+- Desktop decides a release (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64). Keep the Android, iOS and browser lanes working, and when one fails, say so with its run rather than removing it.
+- Wanted next, so don't design them out: Dawn's `DawnTogglesDescriptor` and `DawnCacheDeviceDescriptor` (hand-written chained structs like `DawnInstanceDescriptor`, with their C++ layout checked the same way), and a win-arm64 library (a RID in `scripts/common.sh`, the CI matrices and `NativeRids`; Dawn's releases have no Windows arm64 archive, so it would be a source build in `dawn.yml`, like linux-arm64).

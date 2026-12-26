@@ -23,8 +23,9 @@
     </PropertyGroup>
 
     <PropertyGroup>
-        <Authors>Oliver Vea</Authors>
-        <Copyright>Oliver Vea</Copyright>
+        <!-- A fork of Olve.WebGPU by Oliver Vea (MIT), maintained by ParadiseEngine -->
+        <Authors>Oliver Vea, ParadiseEngine</Authors>
+        <Copyright>Oliver Vea and ParadiseEngine contributors</Copyright>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <PackageProjectUrl>https://github.com/ParadiseEngine/Paradise.WebGPU</PackageProjectUrl>
         <RepositoryUrl>https://github.com/ParadiseEngine/Paradise.WebGPU</RepositoryUrl>

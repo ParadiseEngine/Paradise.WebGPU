@@ -1,6 +1,6 @@
 # Third-party notices
 
-Paradise.WebGPU is MIT-licensed (see LICENSE). The Paradise.WebGPU.Native package (`MIT AND BSD-3-Clause AND Apache-2.0`) also ships software by others, inside `webgpu_dawn` in `runtimes/*/native/`, which is statically linked from Dawn's release builds. The license texts are in the package's `licenses/`:
+Paradise.WebGPU is MIT-licensed (see LICENSE). It is a fork of [Olve.WebGPU](https://github.com/OliverVea/Olve.WebGPU), © Oliver Vea, under the same license. The Paradise.WebGPU.Native package (`MIT AND BSD-3-Clause AND Apache-2.0`) also ships software by others, inside `webgpu_dawn` in `runtimes/*/native/`, which is statically linked from Dawn's release builds. The license texts are in the package's `licenses/`:
 
 | Component | How it's in `webgpu_dawn` | License | Text |
 |---|---|---|---|
