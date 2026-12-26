@@ -17,13 +17,6 @@ on:
         description: The commit to build and test (default, the commit the workflow runs on)
         type: string
         default: ''
-    outputs:
-      desktop:
-        description: "'success' when every desktop lane passed, which is what a release needs"
-        value: ${{ jobs.result.outputs.desktop }}
-      lanes:
-        description: The lanes a release doesn't wait for, each as name=result
-        value: ${{ jobs.result.outputs.lanes }}
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.version }}
@@ -407,16 +400,15 @@ jobs:
           disable-animations: true
           script: scripts/run-android-tests.sh tests/Paradise.WebGPU.Tests.Android/bin/Release/net11.0-android/dev.paradise.webgpu.tests-Signed.apk
 
-  # What a release waits for, which release.yml reads: the desktop lanes decide (Dawn for linux-arm64, the five natives
-  # with their tests, the packages, and the tests against the packages). Android, iOS and the browser are reported.
+  # What a release waits for: the desktop lanes decide (Dawn for linux-arm64, the five natives with their tests, the
+  # packages, and the tests against the packages). Android, iOS and the browser are reported.
+  # release.yml reads it from the artifact ci-result, not from outputs of this workflow: when a job here found no runner
+  # ("abandoned"), the outputs reached the caller empty.
   result:
     name: Result
     needs: [dawn, native, android, ios, browser, pack, package-check, package-check-android]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
-    outputs:
-      desktop: ${{ steps.result.outputs.desktop }}
-      lanes: ${{ steps.result.outputs.lanes }}
     steps:
       - id: result
         env:
@@ -434,10 +426,17 @@ jobs:
             [[ "$result" == success ]] || desktop=failure
           done
           lanes="android=$ANDROID android-emulator=$ANDROID_EMULATOR ios=$IOS browser=$BROWSER"
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
-          echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+          mkdir -p ci-result
+          printf 'desktop=%s\nlanes=%s\n' "$desktop" "$lanes" > ci-result/result.env
           {
             echo "Desktop, which decides a release: **$desktop** (dawn=$DAWN native=$NATIVE pack=$PACK package-check=$PACKAGE_CHECK)"
             echo
             echo "Reported, not waited for: $lanes"
           } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-result
+          path: ci-result/result.env
+          # A second attempt of the run (its failed jobs run again) replaces the first's
+          overwrite: true
+          if-no-files-found: error

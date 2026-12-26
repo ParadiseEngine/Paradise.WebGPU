@@ -82,7 +82,7 @@ jobs:
       - name: Decide what this run does
         id: decide
         env:
-          PUBLISH: ${{ github.event_name == 'schedule' || (inputs.publish && github.ref_name == github.event.repository.default_branch) }}
+          PUBLISH: ${{ (github.event_name == 'schedule' || (inputs.publish && github.ref_name == github.event.repository.default_branch)) && 'true' || 'false' }}
           GIVEN_VERSION: ${{ inputs.version }}
         run: |
           # First, so that a run that fails below is still reported as what it was
@@ -153,7 +153,7 @@ jobs:
           PUBLISH: ${{ steps.decide.outputs.publish }}
           TAG: ${{ steps.decide.outputs.dawn }}
           GIVEN_VERSION: ${{ inputs.version }}
-          ON_DEFAULT_BRANCH: ${{ github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch }}
+          ON_DEFAULT_BRANCH: ${{ (github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch) && 'true' || 'false' }}
         run: |
           set -euo pipefail
           if [[ "$ACTION" == bump ]]; then
@@ -214,11 +214,15 @@ jobs:
   release:
     name: Release
     needs: [prepare, ci]
-    # Desktop decides: ci.yml's other lanes may have failed, which makes needs.ci.result a failure too
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.action != 'none' && needs.ci.outputs.desktop == 'success' }}
+    # Whatever ci.yml's result: its desktop lanes decide, and another lane's failure fails it too. What it found is in its
+    # artifact ci-result, which the first steps read; when the desktop lanes didn't all pass, this job fails there.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.action != 'none' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    outputs:
+      desktop: ${{ steps.gate.outputs.desktop }}
+      lanes: ${{ steps.gate.outputs.lanes }}
     env:
       ACTION: ${{ needs.prepare.outputs.action }}
       PUBLISH: ${{ needs.prepare.outputs.publish }}
@@ -228,9 +232,27 @@ jobs:
       API: ${{ needs.prepare.outputs.api }}
       LAST: ${{ needs.prepare.outputs.last }}
       LAST_DAWN: ${{ needs.prepare.outputs.last_dawn }}
-      LANES: ${{ needs.ci.outputs.lanes }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      # Missing when ci.yml never got as far as its Result job: then nothing passed
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: ci-result
+          path: ci-result
+      - name: Did every desktop lane pass?
+        id: gate
+        run: |
+          desktop=failure
+          lanes=
+          if [[ -f ci-result/result.env ]]; then
+            desktop="$(sed -nE 's/^desktop=(.*)$/\1/p' ci-result/result.env)"
+            lanes="$(sed -nE 's/^lanes=(.*)$/\1/p' ci-result/result.env)"
+          fi
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+          echo "desktop: $desktop; the other lanes: ${lanes:-unknown}"
+          [[ "$desktop" == success ]] || { echo "::error::The desktop lanes did not all pass: nothing is released"; exit 1; }
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.sha }}
@@ -240,6 +262,8 @@ jobs:
           name: packages
           path: packages
       - name: Write the release notes
+        env:
+          LANES: ${{ steps.gate.outputs.lanes }}
         run: |
           source scripts/common.sh
           scripts/next-version.sh --api-diff > "$RUNNER_TEMP/api.diff"
@@ -337,6 +361,7 @@ jobs:
     permissions:
       issues: write
       actions: read
+      checks: read
     env:
       PREPARE: ${{ needs.prepare.result }}
       ACTION: ${{ needs.prepare.outputs.action }}
@@ -345,24 +370,26 @@ jobs:
       BRANCH: ${{ needs.prepare.outputs.branch }}
       VERSION: ${{ needs.prepare.outputs.version }}
       CI: ${{ needs.ci.result }}
-      DESKTOP: ${{ needs.ci.outputs.desktop }}
-      LANES: ${{ needs.ci.outputs.lanes }}
       RELEASE: ${{ needs.release.result }}
+      DESKTOP: ${{ needs.release.outputs.desktop }}
+      LANES: ${{ needs.release.outputs.lanes }}
       NUGET: ${{ needs.nuget.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open, update or close the issue
         run: |
           set -euo pipefail
-          for result in "$PREPARE" "$CI" "$RELEASE" "$NUGET"; do
-            [[ "$result" != cancelled ]] || { echo "The run was cancelled: no report"; exit 0; }
-          done
+          echo "prepare=$PREPARE action=$ACTION ci=$CI release=$RELEASE desktop=$DESKTOP nuget=$NUGET lanes: $LANES"
+          # A person cancelled the run: prepare or release say so (release runs whatever ci.yml's result, unless the run
+          # is cancelled). A job GitHub itself gave up on (no runner took it) is a failure like another, and is reported.
+          if [[ "$PREPARE" == cancelled || "$RELEASE" == cancelled ]]; then echo "The run was cancelled: no report"; exit 0; fi
           if [[ "$PREPARE" != success ]]; then stage=prepare
           elif [[ "$ACTION" == none ]]; then echo "Nothing was due: no report"; exit 0
+          elif [[ "$RELEASE" == skipped ]]; then echo "The run was cancelled before the release: no report"; exit 0
           elif [[ "$DESKTOP" != success ]]; then stage=desktop
           elif [[ "$RELEASE" != success ]]; then stage=release
           elif [[ "$NUGET" == failure ]]; then stage=nuget
-          elif grep -qE '=(failure|cancelled)' <<< "$LANES"; then stage=lanes
+          elif grep -qE '=(failure|cancelled|abandoned|timed_out)' <<< "$LANES"; then stage=lanes
           else stage=passed
           fi
           where=
@@ -371,45 +398,63 @@ jobs:
           number="$(gh issue list --state open --label dawn-bump --limit 100 --json number,body | jq -r --arg marker "$marker" '[.[] | select(.body | contains($marker))][0].number // empty')"
 
           if [[ "$stage" == passed ]]; then
-            echo "The run passed${number:+: closing #$number}"
-            [[ -z "$number" ]] || gh issue close "$number" --comment "Dawn $DAWN went through as v$VERSION$where: $RUN_URL"
+            if [[ -n "$number" ]]; then
+              echo "The run passed: closing #$number"
+              gh issue close "$number" --comment "Dawn $DAWN went through as v$VERSION$where: $RUN_URL"
+            else
+              echo "The run passed, and no issue is open"
+            fi
             exit 0
           fi
 
+          dawn="${DAWN:-unknown}"
           published="Nothing was published."
-          next="The next run (daily at 10:30 UTC, or by hand) starts again from Dawn's newest release, rewrites this issue if it fails too, and closes it when a release goes through. To fix it, change the generator or the code on \`$GITHUB_REF_NAME\` through a pull request.${BRANCH:+ What this run tested is on the branch \`$BRANCH\`, which the next run rewrites: don't work on it.}"
+          tested=
+          [[ -z "$BRANCH" ]] || tested=" What this run tested is on the branch \`$BRANCH\`, which the next run rewrites, so no work belongs there."
+          next="The next run (daily at 10:30 UTC, or by hand) starts again from the newest Dawn release, rewrites this issue if it fails too, and closes it when a release goes through. A job that no runner took needs no fix: run the failed jobs of that run again, or wait for the next run. Anything else is fixed in the generator or the code on \`$GITHUB_REF_NAME\`, through a pull request.$tested"
           case "$stage" in
             prepare)
-              title="Dawn ${DAWN:-(unknown)} can't be regenerated$where"
-              what="Moving to Dawn ${DAWN:-(unknown)} failed before any test ran: finding the release, fetching its \`dawn.json\` and emdawnwebgpu port, running the generator, or compiling the binding it wrote. Most often the generator can't read something new in \`dawn.json\`." ;;
+              title="Dawn $dawn can not be regenerated$where"
+              what="Moving to Dawn $dawn failed before any test ran: finding the release, fetching its \`dawn.json\` and emdawnwebgpu port, running the generator, or compiling the binding it wrote. Most often the generator can not read something new in \`dawn.json\`." ;;
             desktop)
-              title="Dawn $DAWN fails the desktop checks$where"
-              what="Dawn $DAWN regenerated and compiled, but a desktop lane failed (linux-arm64's Dawn build, a platform's natives, layout check or tests, the packages, or the tests from the packages)." ;;
+              title="Dawn $dawn fails the desktop checks$where"
+              what="Dawn $dawn regenerated and compiled, but the desktop lanes did not all pass: the Dawn build for linux-arm64, the natives, layout check and tests of win-x64, linux-x64, linux-arm64, osx-arm64 and osx-x64, the packages, or the tests from the packages." ;;
             release)
-              title="Dawn $DAWN passed, but releasing v$VERSION failed$where"
-              what="Every desktop lane passed, and then the release step failed: the fast-forward of \`$GITHUB_REF_NAME\` (it moved during the run), the tag, or the GitHub release."
-              next="The next run finds the pin unreleased and releases it. Nothing to do unless it fails again." ;;
+              title="Dawn $dawn passed, but releasing v$VERSION failed$where"
+              what="Every desktop lane passed, and then the release failed: the fast-forward of \`$GITHUB_REF_NAME\` (it moved during the run), the tag, or the GitHub release."
+              next="The next run finds the pin unreleased, and releases it. Nothing to do unless it fails again." ;;
             nuget)
               title="v$VERSION is released here, but not on nuget.org"
               what="v$VERSION is tagged, and its packages are on its GitHub release, but the push to nuget.org failed. Check the trusted publishing policy on nuget.org (this repository, the workflow file \`release.yml\`) and the repository variable \`NUGET_USER\`."
-              published="v$VERSION: the tag and the GitHub release with the packages. Nothing on nuget.org."
-              next="Run the failed job of that run again (\"Re-run failed jobs\"): it pushes the same packages. No later run pushes this version. Close this issue by hand." ;;
+              published="v$VERSION: the tag, and the GitHub release with the packages. Nothing on nuget.org."
+              next="Run the failed job of that run again: it pushes the same packages. No later run pushes this version. Then close this issue by hand." ;;
             lanes)
-              title="v$VERSION is released, but a lane that doesn't decide a release failed$where"
-              what="Dawn $DAWN went through as v$VERSION on the desktop lanes. Of the others: $LANES. That platform is unchecked in v$VERSION, and its libraries may be missing from Paradise.WebGPU.Native."
+              title="v$VERSION is released, but a lane that does not decide a release failed$where"
+              what="Dawn $dawn went through as v$VERSION on the desktop lanes. The others: $LANES. A platform whose lane failed is unchecked in v$VERSION, and its libraries may be missing from Paradise.WebGPU.Native."
               published="v$VERSION."
-              next="The next release's run closes this issue if those lanes pass again." ;;
+              next="The next release closes this issue if those lanes pass again." ;;
           esac
           [[ "$PUBLISH" == true ]] || published="Nothing: a dry run."
+
+          # The jobs that didn't pass, each with what GitHub says of it (a job no runner took is "cancelled" here)
+          jobs="$RUNNER_TEMP/jobs.md"
+          : > "$jobs"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --paginate \
+              --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | [.id, .conclusion, .html_url, .name] | @tsv' \
+            | while IFS=$'\t' read -r id conclusion url name; do
+                why="$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '[.[] | select(.annotation_level == "failure") | .message][0] // empty' 2>/dev/null | head -c 300 | tr '\n' ' ' || true)"
+                echo "- [$name]($url): $conclusion${why:+. $why}" >> "$jobs"
+              done || true
+          [[ -s "$jobs" ]] || echo "- (see the run)" > "$jobs"
           {
             echo "$marker"
-            echo "<!-- state: $DAWN $stage -->"
+            echo "<!-- state: $dawn $stage -->"
             echo "$what"
             echo
             echo "**Run:** $RUN_URL ($(date -u '+%Y-%m-%d %H:%M UTC'))"
             echo
-            echo "**Failed jobs:**"
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --paginate --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"' || echo "- (see the run)"
+            echo "**Jobs that did not pass:**"
+            cat "$jobs"
             echo
             echo "**Published:** $published"
             echo
@@ -423,9 +468,9 @@ jobs:
             before="$(gh issue view "$number" --json body --jq .body | grep -m1 -F '<!-- state: ' || true)"
             gh issue edit "$number" --title "$title" --body-file "$RUNNER_TEMP/issue.md"
             # A comment notifies: only when what fails is new
-            [[ "$before" == "<!-- state: $DAWN $stage -->" ]] || gh issue comment "$number" --body "Now: $title. $RUN_URL"
+            [[ "$before" == "<!-- state: $dawn $stage -->" ]] || gh issue comment "$number" --body "Now: $title. $RUN_URL"
             echo "Updated #$number"
           else
-            gh label create dawn-bump --description "release.yml: a Dawn release that isn't released here" --color D93F0B --force
+            gh label create dawn-bump --description "release.yml: a Dawn release that is not released here" --color D93F0B --force
             gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --label dawn-bump
           fi
