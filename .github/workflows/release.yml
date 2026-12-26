@@ -217,6 +217,7 @@ jobs:
     outputs:
       desktop: ${{ steps.gate.outputs.desktop }}
       lanes: ${{ steps.gate.outputs.lanes }}
+      missing: ${{ steps.gate.outputs.missing }}
     env:
       ACTION: ${{ needs.prepare.outputs.action }}
       PUBLISH: ${{ needs.prepare.outputs.publish }}
@@ -239,13 +240,16 @@ jobs:
         run: |
           desktop=failure
           lanes=
+          missing=
           if [[ -f ci-result/result.env ]]; then
             desktop="$(sed -nE 's/^desktop=(.*)$/\1/p' ci-result/result.env)"
             lanes="$(sed -nE 's/^lanes=(.*)$/\1/p' ci-result/result.env)"
+            missing="$(sed -nE 's/^missing=(.*)$/\1/p' ci-result/result.env)"
           fi
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
-          echo "desktop: $desktop; the other lanes: ${lanes:-unknown}"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+          echo "desktop: $desktop; the other lanes: ${lanes:-unknown}; packed without: ${missing:-nothing}"
           [[ "$desktop" == success ]] || { echo "::error::The desktop lanes did not all pass: nothing is released"; exit 1; }
       - uses: actions/checkout@v6
         with:
@@ -258,6 +262,7 @@ jobs:
       - name: Write the release notes
         env:
           LANES: ${{ steps.gate.outputs.lanes }}
+          MISSING: ${{ steps.gate.outputs.missing }}
         run: |
           source scripts/common.sh
           scripts/next-version.sh --api-diff > "$RUNNER_TEMP/api.diff"
@@ -287,11 +292,15 @@ jobs:
             for lane in $LANES; do
               case "${lane#*=}" in
                 success) echo "- ${lane%%=*}: passed" ;;
-                *) echo "- ${lane%%=*}: **${lane#*=}**. A release doesn't wait for this lane: its platform is unchecked in this version, and its libraries may be missing from Paradise.WebGPU.Native" ;;
+                *) echo "- ${lane%%=*}: **${lane#*=}**. A release doesn't wait for this lane: its platform is unchecked in this version" ;;
               esac
             done
             echo
             echo "Packages, attached below: \`Paradise.WebGPU\`, \`Paradise.WebGPU.Native\` and \`Paradise.WebGPU.Browser\` $VERSION."
+            if [[ -n "$MISSING" ]]; then
+              echo
+              echo "**This version's \`Paradise.WebGPU.Native\` has no libraries for: $MISSING.** Their lane failed before it built them. The desktop libraries are all there."
+            fi
           } > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
           ls -l packages
@@ -367,6 +376,7 @@ jobs:
       RELEASE: ${{ needs.release.result }}
       DESKTOP: ${{ needs.release.outputs.desktop }}
       LANES: ${{ needs.release.outputs.lanes }}
+      MISSING: ${{ needs.release.outputs.missing }}
       NUGET: ${{ needs.nuget.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -402,6 +412,7 @@ jobs:
           fi
 
           dawn="${DAWN:-unknown}"
+          state="$dawn $stage"
           published="Nothing was published."
           tested=
           [[ -z "$BRANCH" ]] || tested=" What this run tested is on the branch \`$BRANCH\`, which the next run rewrites, so no work belongs there."
@@ -424,9 +435,11 @@ jobs:
               next="Run the failed job of that run again: it pushes the same packages. No later run pushes this version. Then close this issue by hand." ;;
             lanes)
               title="v$VERSION is released, but a lane that does not decide a release failed$where"
-              what="Dawn $dawn went through as v$VERSION on the desktop lanes. The others: $LANES. A platform whose lane failed is unchecked in v$VERSION, and its libraries may be missing from Paradise.WebGPU.Native."
+              what="Dawn $dawn went through as v$VERSION on the desktop lanes. The others: $LANES. A platform whose lane failed is unchecked in v$VERSION. Paradise.WebGPU.Native was packed without libraries for: ${MISSING:-none (every platform has its libraries)}."
               published="v$VERSION."
-              next="The next release closes this issue if those lanes pass again." ;;
+              next="Releases go on while such a lane fails, and each rewrites this issue; the first whose lanes all pass closes it. The lane itself is fixed through a pull request."
+              # What is new here is which lanes fail, not the Dawn release: without this, every release would comment
+              state="lanes $(tr ' ' '\n' <<< "$LANES" | grep -vE '=(success|skipped)$' | tr '\n' ' ')" ;;
           esac
           [[ "$PUBLISH" == true ]] || published="Nothing: a dry run."
 
@@ -442,7 +455,7 @@ jobs:
           [[ -s "$jobs" ]] || echo "- (see the run)" > "$jobs"
           {
             echo "$marker"
-            echo "<!-- state: $dawn $stage -->"
+            echo "<!-- state: $state -->"
             echo "$what"
             echo
             echo "**Run:** $RUN_URL ($(date -u '+%Y-%m-%d %H:%M UTC'))"
@@ -462,7 +475,7 @@ jobs:
             before="$(gh issue view "$number" --json body --jq .body | grep -m1 -F '<!-- state: ' || true)"
             gh issue edit "$number" --title "$title" --body-file "$RUNNER_TEMP/issue.md"
             # A comment notifies: only when what fails is new
-            [[ "$before" == "<!-- state: $dawn $stage -->" ]] || gh issue comment "$number" --body "Now: $title. $RUN_URL"
+            [[ "$before" == "<!-- state: $state -->" ]] || gh issue comment "$number" --body "Now: $title. $RUN_URL"
             echo "Updated #$number"
           else
             gh label create dawn-bump --description "release.yml: a Dawn release that is not released here" --color D93F0B --force
