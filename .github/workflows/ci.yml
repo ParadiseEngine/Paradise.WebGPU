@@ -318,6 +318,8 @@ jobs:
   package-check:
     name: Package check (${{ matrix.rid }})
     needs: pack
+    # Not the default, success(), which also asks for what pack needs: a failed Android or iOS lane would skip this
+    if: ${{ !cancelled() && needs.pack.result == 'success' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -360,8 +362,9 @@ jobs:
 
   package-check-android:
     name: Package check (android, emulator)
-    # android: its layout checker; without it there is nothing to run
+    # android: its layout checker; without it there is nothing to run. Like package-check, whatever became of iOS
     needs: [pack, android]
+    if: ${{ !cancelled() && needs.pack.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
