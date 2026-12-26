@@ -1,6 +1,6 @@
 """Serves a published wasm app and checks it in headless Chromium with WebGPU.
 usage: verify-web.py <wwwroot dir> tests|triangle [--channel chrome] [--headed] [--screenshot out.png]
-  tests:    tests/Olve.WebGPU.Tests.Browser; passes when the page title becomes PASS
+  tests:    tests/Paradise.WebGPU.Tests.Browser; passes when the page title becomes PASS
   triangle: samples/Triangle.Web; passes when frames are drawn and the canvas shows the triangle over the clear colour
 needs: pip install playwright pillow && playwright install chromium"""
 import argparse

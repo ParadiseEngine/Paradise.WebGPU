@@ -4,19 +4,19 @@
 set -euo pipefail
 apk="$1"
 adb="${ANDROID_HOME:+$ANDROID_HOME/platform-tools/}adb"
-package=dev.olve.webgpu.tests
+package=dev.paradise.webgpu.tests
 
 "$adb" install -r "$apk"
 "$adb" logcat -c
 "$adb" shell am start -n "$package/$("$adb" shell cmd package resolve-activity --brief "$package" | tail -1 | tr -d '\r' | cut -d/ -f2)"
 
-# The checks log to the tag OlveWebGPU; the last line is PASS or FAIL (n)
+# The checks log to the tag ParadiseWebGPU; the last line is PASS or FAIL (n)
 for _ in $(seq 1 150); do
-    if "$adb" logcat -d -s 'OlveWebGPU:*' | grep -qE ' (PASS|FAIL)'; then
+    if "$adb" logcat -d -s 'ParadiseWebGPU:*' | grep -qE ' (PASS|FAIL)'; then
         break
     fi
     sleep 2
 done
 
-"$adb" logcat -d -s 'OlveWebGPU:*' 'AndroidRuntime:E' 'DOTNET:E' | grep -v '^-----'
-"$adb" logcat -d -s 'OlveWebGPU:*' | grep -q ' PASS$'
+"$adb" logcat -d -s 'ParadiseWebGPU:*' 'AndroidRuntime:E' 'DOTNET:E' | grep -v '^-----'
+"$adb" logcat -d -s 'ParadiseWebGPU:*' | grep -q ' PASS$'

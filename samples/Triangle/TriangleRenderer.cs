@@ -1,5 +1,5 @@
-using Olve.WebGPU;
-using Buffer = Olve.WebGPU.Buffer;
+using Paradise.WebGPU;
+using Buffer = Paradise.WebGPU.Buffer;
 
 namespace Triangle;
 

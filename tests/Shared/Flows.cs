@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>
 /// Whole paths through the binding, shared by the desktop tests and the browser tests.

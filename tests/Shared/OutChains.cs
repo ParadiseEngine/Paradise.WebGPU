@@ -1,4 +1,4 @@
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>Out chains: the binding links an empty struct into an out struct, as C does, and the implementation fills both.</summary>
 internal static class OutChains

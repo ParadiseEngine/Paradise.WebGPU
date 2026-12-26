@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Olve.WebGPU.Generator;
+namespace Paradise.WebGPU.Generator;
 
 /// <summary>A struct member, method argument or callback argument.</summary>
 public sealed record Field(string Name, string Type, string Annotation, string? Length, int? FixedLength, bool Optional, string? Default, IReadOnlyList<string> Tags)

@@ -1,4 +1,4 @@
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>A request that fails with a status of its own: unmapping a buffer before its map completes aborts the map.</summary>
 internal static class AbortedMap

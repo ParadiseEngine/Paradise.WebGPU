@@ -1,4 +1,4 @@
-# Olve.WebGPU
+# Paradise.WebGPU
 
 A faithful C# mapping of WebGPU, generated from Dawn's `dawn.json` (the source of `webgpu.h`). The same assembly runs on desktop, through Dawn, and in the browser, through Emscripten's emdawnwebgpu.
 
@@ -29,11 +29,11 @@ An optional struct member is `T?`, except when `T` is itself a `ref struct`, whi
 
 | Package | What it is |
 |---|---|
-| `Olve.WebGPU` | The binding (net10.0). No implementation: a library can reference it alone, but an app can't. |
-| `Olve.WebGPU.Native` | Desktop, Android and iOS: Dawn's `webgpu_dawn` shared library for win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64, android-arm64 and android-x64, and its static library for iOS devices and the simulator, which an iOS app's build links in. On Windows, it depends on Microsoft's `Microsoft.Direct3D.DXC` and copies `dxcompiler.dll` and `dxil.dll` next to `webgpu_dawn.dll` in the build and publish output. |
-| `Olve.WebGPU.Browser` | WebAssembly: build files that link emdawnwebgpu, from the same Dawn release, into `dotnet.native.wasm`. Needs .NET 11's `wasm-tools` workload. |
+| `Paradise.WebGPU` | The binding (net10.0). No implementation: a library can reference it alone, but an app can't. |
+| `Paradise.WebGPU.Native` | Desktop, Android and iOS: Dawn's `webgpu_dawn` shared library for win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64, android-arm64 and android-x64, and its static library for iOS devices and the simulator, which an iOS app's build links in. On Windows, it depends on Microsoft's `Microsoft.Direct3D.DXC` and copies `dxcompiler.dll` and `dxil.dll` next to `webgpu_dawn.dll` in the build and publish output. |
+| `Paradise.WebGPU.Browser` | WebAssembly: build files that link emdawnwebgpu, from the same Dawn release, into `dotnet.native.wasm`. Needs .NET 11's `wasm-tools` workload. |
 
-**An app must reference `Olve.WebGPU.Native` (desktop, Android, iOS) or `Olve.WebGPU.Browser` (`browser-wasm`).** Both bring in `Olve.WebGPU`. An app that references only `Olve.WebGPU` builds, but its first WebGPU call throws `DllNotFoundException` for `webgpu_dawn`. Reference the same version of all three packages; they always ship together. The release notes name the Dawn release they wrap, which is pinned in [`dawn/version.env`](https://github.com/OliverVea/Olve.WebGPU/blob/main/dawn/version.env).
+**An app must reference `Paradise.WebGPU.Native` (desktop, Android, iOS) or `Paradise.WebGPU.Browser` (`browser-wasm`).** Both bring in `Paradise.WebGPU`. An app that references only `Paradise.WebGPU` builds, but its first WebGPU call throws `DllNotFoundException` for `webgpu_dawn`. Reference the same version of all three packages; they always ship together. The release notes name the Dawn release they wrap, which is pinned in [`dawn/version.env`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/dawn/version.env).
 
 ```csharp
 var instance = Wgpu.CreateInstance();
@@ -46,9 +46,9 @@ if (instance.TryProcessEventsUntil(adapter.RequestDeviceAsync(), TimeSpan.FromSe
     && deviceResult.TryGetValue(out var device)) { /* ... */ }
 ```
 
-`Wgpu` holds webgpu.h's free functions and constants (`wgpuCreateInstance` is `Wgpu.CreateInstance`). Handles keep webgpu.h's names, so in a file that imports both `System` and `Olve.WebGPU`, `Buffer` is ambiguous with `System.Buffer`. Add `using Buffer = Olve.WebGPU.Buffer;` to resolve it.
+`Wgpu` holds webgpu.h's free functions and constants (`wgpuCreateInstance` is `Wgpu.CreateInstance`). Handles keep webgpu.h's names, so in a file that imports both `System` and `Paradise.WebGPU`, `Buffer` is ambiguous with `System.Buffer`. Add `using Buffer = Paradise.WebGPU.Buffer;` to resolve it.
 
-The triangle samples ([`samples/`](https://github.com/OliverVea/Olve.WebGPU/tree/main/samples)) show the whole path to a frame on a Silk.NET window, on a canvas, and as a viewport inside an Avalonia app (`Triangle.Avalonia`: a `NativeControlHost` whose native child window becomes the surface, next to ordinary Avalonia controls).
+The triangle samples ([`samples/`](https://github.com/ParadiseEngine/Paradise.WebGPU/tree/main/samples)) show the whole path to a frame on a Silk.NET window, on a canvas, and as a viewport inside an Avalonia app (`Triangle.Avalonia`: a `NativeControlHost` whose native child window becomes the surface, next to ordinary Avalonia controls).
 
 ## Platforms and known gaps
 
@@ -82,7 +82,7 @@ The build files set `WasmCachePath` to a writable folder, because the emdawnwebg
 ```bash
 scripts/download-dawn.sh              # Dawn for this platform into artifacts/
 scripts/build-natives.sh              # links artifacts/native/<rid>/webgpu_dawn and the test-only layout checker
-dotnet run --project tests/Olve.WebGPU.Tests             # layout check + offscreen triangle readback
+dotnet run --project tests/Paradise.WebGPU.Tests             # layout check + offscreen triangle readback
 dotnet run --project samples/Triangle.Desktop            # the triangle in a window
 ```
 
@@ -96,23 +96,23 @@ For Android, the scripts link with the Android NDK r27d that Dawn's own Android 
 
 ```bash
 for rid in android-arm64 android-x64; do RID=$rid scripts/download-dawn.sh && RID=$rid scripts/build-natives.sh; done
-dotnet build tests/Olve.WebGPU.Tests.Android -c Release
-scripts/run-android-tests.sh tests/Olve.WebGPU.Tests.Android/bin/Release/net11.0-android/dev.olve.webgpu.tests-Signed.apk
+dotnet build tests/Paradise.WebGPU.Tests.Android -c Release
+scripts/run-android-tests.sh tests/Paradise.WebGPU.Tests.Android/bin/Release/net11.0-android/dev.paradise.webgpu.tests-Signed.apk
 ```
 
 For iOS (on a Mac with Xcode and `dotnet workload install ios`), `RID=ios-arm64` and `RID=iossimulator` take Dawn's static libraries from the release's xcframework and build the layout checker; `scripts/run-ios-tests.sh` runs the test runner in an iPhone simulator:
 
 ```bash
 for rid in ios-arm64 iossimulator; do RID=$rid scripts/download-dawn.sh && RID=$rid scripts/build-natives.sh; done
-dotnet build tests/Olve.WebGPU.Tests.iOS -c Release
-scripts/run-ios-tests.sh "$(find tests/Olve.WebGPU.Tests.iOS/bin/Release -name '*.app' -maxdepth 3 | head -1)"
+dotnet build tests/Paradise.WebGPU.Tests.iOS -c Release
+scripts/run-ios-tests.sh "$(find tests/Paradise.WebGPU.Tests.iOS/bin/Release -name '*.app' -maxdepth 3 | head -1)"
 ```
 
 ## Performance
 
 The binding adds nothing measurable to a call: it costs what a plain `DllImport` of the same Dawn function costs, and a frame allocates no managed memory (a test checks that). Descriptors are marshalled into native memory that each thread reuses, so a call with a descriptor allocates nothing either.
 
-`benchmarks/Olve.WebGPU.Benchmarks` measures it (BenchmarkDotNet; `dotnet run -c Release --project benchmarks/Olve.WebGPU.Benchmarks -- --filter '*'`). On Windows 11, an AMD Radeon RX 9070 XT (D3D12) and .NET 10.0.15:
+`benchmarks/Paradise.WebGPU.Benchmarks` measures it (BenchmarkDotNet; `dotnet run -c Release --project benchmarks/Paradise.WebGPU.Benchmarks -- --filter '*'`). On Windows 11, an AMD Radeon RX 9070 XT (D3D12) and .NET 10.0.15:
 
 | Call | Binding | `DllImport` | Allocated |
 |---|---|---|---|
@@ -129,7 +129,7 @@ The binding and `DllImport` differ by a few nanoseconds either way between runs.
 
 ## Regenerating and upgrading Dawn
 
-The generator reads `dawn/dawn.json` and writes `src/Olve.WebGPU/Generated/`, `tests/Shared/LayoutCheck.g.cs` and `native/layout_check.g.c`. CI fails if the committed output differs from a fresh run. That output includes `Generated/PublicApi.g.txt`, the whole generated public API with one line per member, so every API change shows up in review.
+The generator reads `dawn/dawn.json` and writes `src/Paradise.WebGPU/Generated/`, `tests/Shared/LayoutCheck.g.cs` and `native/layout_check.g.c`. CI fails if the committed output differs from a fresh run. That output includes `Generated/PublicApi.g.txt`, the whole generated public API with one line per member, so every API change shows up in review.
 
 ```bash
 dotnet run --project generator                           # regenerate
@@ -140,10 +140,10 @@ dotnet run --project generator -- --manifest api.txt     # also write the 80/20 
 
 1. Update `DAWN_TAG` and `DAWN_COMMIT` in `dawn/version.env`.
 2. Fetch `src/dawn/dawn.json` at that commit into `dawn/`, and regenerate.
-3. Review the diff of `src/Olve.WebGPU/Generated/PublicApi.g.txt`.
-4. Replace `src/Olve.WebGPU.Browser/port/emdawnwebgpu.remoteport.py` with the release's `emdawnwebgpu-<tag>.remoteport.py`. CI checks it against `DAWN_TAG`.
+3. Review the diff of `src/Paradise.WebGPU/Generated/PublicApi.g.txt`.
+4. Replace `src/Paradise.WebGPU.Browser/port/emdawnwebgpu.remoteport.py` with the release's `emdawnwebgpu-<tag>.remoteport.py`. CI checks it against `DAWN_TAG`.
 5. Run the tests on each platform. The layout check compares 983 sizes, offsets and enum values with the C compiler's.
 
 ## License
 
-MIT. `Olve.WebGPU.Native` is `MIT AND BSD-3-Clause AND Apache-2.0`, because it also ships Dawn and code that Dawn links in. DXC comes from Microsoft's package, under Microsoft's licenses. See [THIRD_PARTY_NOTICES.md](https://github.com/OliverVea/Olve.WebGPU/blob/main/THIRD_PARTY_NOTICES.md).
+MIT. `Paradise.WebGPU.Native` is `MIT AND BSD-3-Clause AND Apache-2.0`, because it also ships Dawn and code that Dawn links in. DXC comes from Microsoft's package, under Microsoft's licenses. See [THIRD_PARTY_NOTICES.md](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/THIRD_PARTY_NOTICES.md).

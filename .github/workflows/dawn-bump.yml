@@ -63,7 +63,7 @@ jobs:
         run: |
           sed -i -E "s/^DAWN_TAG=.*/DAWN_TAG=$TAG/; s/^DAWN_COMMIT=.*/DAWN_COMMIT=$COMMIT/" dawn/version.env
           curl -sSfL "https://raw.githubusercontent.com/google/dawn/$COMMIT/src/dawn/dawn.json" -o dawn/dawn.json
-          curl -sSfL "https://github.com/google/dawn/releases/download/$TAG/emdawnwebgpu-$TAG.remoteport.py" -o src/Olve.WebGPU.Browser/port/emdawnwebgpu.remoteport.py
+          curl -sSfL "https://github.com/google/dawn/releases/download/$TAG/emdawnwebgpu-$TAG.remoteport.py" -o src/Paradise.WebGPU.Browser/port/emdawnwebgpu.remoteport.py
           dotnet run --project generator -c Release
           git status --short
       - name: Commit it on dawn/<tag>
@@ -79,7 +79,7 @@ jobs:
           git add -A
           git commit -q -m "chore(dawn): bump Dawn to $TAG (was $old)"
           git push -q origin "dawn/$TAG"
-          if git diff --quiet HEAD~1 HEAD -- src/Olve.WebGPU/Generated/PublicApi.g.txt; then echo "api=same" >> "$GITHUB_OUTPUT"; else echo "api=changed" >> "$GITHUB_OUTPUT"; fi
+          if git diff --quiet HEAD~1 HEAD -- src/Paradise.WebGPU/Generated/PublicApi.g.txt; then echo "api=same" >> "$GITHUB_OUTPUT"; else echo "api=changed" >> "$GITHUB_OUTPUT"; fi
           # The next patch after the newest v<major>.<minor>.<patch> tag
           latest="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)"
           IFS=. read -r major minor patch <<< "${latest#v}"
@@ -98,7 +98,7 @@ jobs:
           TAG: ${{ steps.latest.outputs.tag }}
         run: |
           gh workflow run ci.yml --ref "dawn/$TAG"
-          git diff HEAD~1 HEAD -- src/Olve.WebGPU/Generated/PublicApi.g.txt > "$RUNNER_TEMP/api.diff"
+          git diff HEAD~1 HEAD -- src/Paradise.WebGPU/Generated/PublicApi.g.txt > "$RUNNER_TEMP/api.diff"
           {
             echo "Dawn $TAG changes the public API, so it isn't released as a patch. The bump is on the branch \`dawn/$TAG\`; CI runs there."
             echo

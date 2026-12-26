@@ -18,7 +18,7 @@ case "$RID" in
     win-x64) DAWN_ASSET=windows-latest ;;
     linux-x64) DAWN_ASSET=ubuntu-latest ;;
     # Not in Dawn's releases: built from source by scripts/build-dawn.sh and published as a release of this repo (dawn.yml)
-    linux-arm64) DAWN_ASSET=linux-arm64; DAWN_RELEASE_URL="https://github.com/OliverVea/Olve.WebGPU/releases/download/dawn-$DAWN_COMMIT" ;;
+    linux-arm64) DAWN_ASSET=linux-arm64; DAWN_RELEASE_URL="https://github.com/ParadiseEngine/Paradise.WebGPU/releases/download/dawn-$DAWN_COMMIT" ;;
     osx-arm64) DAWN_ASSET=macos-latest ;;
     osx-x64) DAWN_ASSET=macos-15-intel ;;
     # Android: one archive with a static library per ABI, and the headers from the release's headers archive

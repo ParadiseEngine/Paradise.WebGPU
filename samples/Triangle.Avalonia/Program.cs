@@ -40,7 +40,7 @@ namespace Triangle.Avalonia
                     Spacing = 8,
                     Children =
                     {
-                        new TextBlock { Text = "Olve.WebGPU", FontSize = 20, FontWeight = FontWeight.SemiBold },
+                        new TextBlock { Text = "Paradise.WebGPU", FontSize = 20, FontWeight = FontWeight.SemiBold },
                         new TextBlock { Text = "Background blue" },
                         blue,
                     },
@@ -48,7 +48,7 @@ namespace Triangle.Avalonia
 
                 desktop.MainWindow = new Window
                 {
-                    Title = "Olve.WebGPU in Avalonia",
+                    Title = "Paradise.WebGPU in Avalonia",
                     Width = 900,
                     Height = 560,
                     Content = new DockPanel

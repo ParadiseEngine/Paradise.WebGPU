@@ -1,4 +1,4 @@
-namespace Olve.WebGPU.Tests;
+namespace Paradise.WebGPU.Tests;
 
 /// <summary>
 /// The checks a runner without a test framework runs: the browser and Android runners call this, so they check the same things.
