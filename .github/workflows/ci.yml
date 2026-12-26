@@ -282,6 +282,8 @@ jobs:
     # packed and checked
     if: ${{ !cancelled() && needs.native.result == 'success' }}
     runs-on: ubuntu-24.04
+    outputs:
+      missing: ${{ steps.pack.outputs.missing }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -296,16 +298,20 @@ jobs:
           merge-multiple: true
       - run: find artifacts -type f | sort
       - name: Pack
+        id: pack
         run: |
           # Every desktop library must be there. One of the others missing (its lane failed before it uploaded any) is
-          # packed without, and the lane's failure says so
+          # packed without, and said: here, in the result, and in the release's notes
           for rid in win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64; do
             [[ -d "artifacts/native/$rid" ]] || { echo "::error::no natives for $rid"; exit 1; }
           done
-          allow=
+          missing=
           for rid in android-arm64 android-x64 ios-arm64 iossimulator; do
-            [[ -d "artifacts/native/$rid" ]] || { echo "::warning::no natives for $rid: Paradise.WebGPU.Native is packed without them"; allow=-p:AllowMissingNatives=true; }
+            [[ -d "artifacts/native/$rid" ]] || { echo "::warning::no natives for $rid: Paradise.WebGPU.Native is packed without them"; missing="$missing $rid"; }
           done
+          echo "missing=${missing# }" >> "$GITHUB_OUTPUT"
+          allow=
+          [[ -z "$missing" ]] || allow=-p:AllowMissingNatives=true
           for project in src/Paradise.WebGPU src/Paradise.WebGPU.Native src/Paradise.WebGPU.Browser; do
             dotnet pack $project -c Release -o artifacts/packages -p:Version=$VERSION $allow
           done
@@ -423,6 +429,7 @@ jobs:
           ANDROID_EMULATOR: ${{ needs.package-check-android.result }}
           IOS: ${{ needs.ios.result }}
           BROWSER: ${{ needs.browser.result }}
+          MISSING: ${{ needs.pack.outputs.missing }}
         run: |
           desktop=success
           for result in "$DAWN" "$NATIVE" "$PACK" "$PACKAGE_CHECK"; do
@@ -430,11 +437,13 @@ jobs:
           done
           lanes="android=$ANDROID android-emulator=$ANDROID_EMULATOR ios=$IOS browser=$BROWSER"
           mkdir -p ci-result
-          printf 'desktop=%s\nlanes=%s\n' "$desktop" "$lanes" > ci-result/result.env
+          printf 'desktop=%s\nlanes=%s\nmissing=%s\n' "$desktop" "$lanes" "$MISSING" > ci-result/result.env
           {
             echo "Desktop, which decides a release: **$desktop** (dawn=$DAWN native=$NATIVE pack=$PACK package-check=$PACKAGE_CHECK)"
             echo
             echo "Reported, not waited for: $lanes"
+            echo
+            echo "Libraries Paradise.WebGPU.Native was packed without: ${MISSING:-none}"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
