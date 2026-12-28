@@ -45,13 +45,15 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
 
-  # Picks who runs the osx-arm64 lanes: our own Mac, the runner whose label the variable MAC_RUNNER names, while it is
-  # online and idle; GitHub's macos-latest otherwise. GitHub drops a job that no hosted Mac takes within 15 minutes, and
-  # for arm64 Macs that happens on some days to every job, so asking ours first is what gets a release through.
+  # Picks who runs the macOS and iOS lanes: our own Mac, the runner whose label the variable MAC_RUNNER names, while it
+  # is online; GitHub's Macs otherwise. GitHub drops a job that no hosted Mac takes within 15 minutes, and on some days
+  # that happens to every job, arm64 or Intel, so asking ours first is what gets a release through.
+  # Online is enough, busy or not: these jobs take a minute or so each and wait their turn there (one at a time), which
+  # is sooner than a GitHub Mac comes. The Mac is Apple silicon: osx-x64 is linked for x86-64 and tested under Rosetta.
   # Listing runners takes a token with read access to the repository's administration, the secret RUNNERS_TOKEN; without
   # it, or on any error, GitHub's. Forks' and Dependabot's pull requests never ask. This only routes: what keeps their
   # code off the Mac is that their runs wait for approval (Settings, Actions).
-  # The answer is a snapshot: a Mac that goes to sleep, or takes another run's job, right after it leaves its job waiting.
+  # The answer is a snapshot: a Mac that goes offline right after it leaves its jobs waiting.
   mac:
     name: Pick the Mac
     runs-on: ubuntu-24.04
@@ -71,15 +73,15 @@ jobs:
           LABEL: ${{ vars.MAC_RUNNER }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::No RUNNERS_TOKEN secret: the osx-arm64 lanes run on GitHub's runners."
-          elif ! free=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" \
-            --jq '[.runners[] | select(.status == "online" and (.busy | not) and any(.labels[]; .name == env.LABEL))] | length'); then
-            echo "::warning::Couldn't list the runners (has RUNNERS_TOKEN expired?): the osx-arm64 lanes run on GitHub's runners."
-          elif [ "$free" -gt 0 ]; then
-            echo "$LABEL is online and idle: the osx-arm64 lanes run there."
+            echo "::warning::No RUNNERS_TOKEN secret: the macOS and iOS lanes run on GitHub's runners."
+          elif ! online=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" \
+            --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == env.LABEL))] | length'); then
+            echo "::warning::Couldn't list the runners (has RUNNERS_TOKEN expired?): the macOS and iOS lanes run on GitHub's runners."
+          elif [ "$online" -gt 0 ]; then
+            echo "$LABEL is online: the macOS and iOS lanes run there."
             echo "label=$LABEL" >> "$GITHUB_OUTPUT"
           else
-            echo "$LABEL is busy or offline: the osx-arm64 lanes run on GitHub's runners."
+            echo "::warning::$LABEL is offline: the macOS and iOS lanes run on GitHub's runners."
           fi
 
   native:
@@ -87,7 +89,7 @@ jobs:
     needs: [dawn, mac]
     # Whatever became of the mac job: without its answer, GitHub's runners
     if: ${{ !cancelled() && needs.dawn.result == 'success' }}
-    runs-on: ${{ matrix.rid == 'osx-arm64' && needs.mac.outputs.label || matrix.os }}
+    runs-on: ${{ startsWith(matrix.rid, 'osx-') && needs.mac.outputs.label || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +114,21 @@ jobs:
           dotnet-version: |
             10.0.x
           global-json-file: global.json
+      # On our own Mac, which is Apple silicon: an x64 .NET ahead of the arm64 one, so that osx-x64 is built for x86-64
+      # and its tests run as x86-64, under Rosetta. It stays in the runner's home folder; a later run finds it there.
+      - name: An x64 .NET, for osx-x64 on Apple silicon
+        if: matrix.rid == 'osx-x64' && runner.arch == 'ARM64'
+        run: |
+          arch -x86_64 /usr/bin/true || { echo "::error::Rosetta isn't installed on this Mac: osx-x64 can't run here"; exit 1; }
+          dir="$HOME/.dotnet-x64"
+          curl -sSfL --retry 5 --retry-delay 5 "https://dot.net/v1/dotnet-install.sh" -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --architecture x64 --install-dir "$dir" --jsonfile global.json
+          bash "$RUNNER_TEMP/dotnet-install.sh" --architecture x64 --install-dir "$dir" --channel 10.0 --runtime dotnet
+          echo "$dir" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$dir" >> "$GITHUB_ENV"
+          file "$dir/dotnet"
+          "$dir/dotnet" --list-sdks
+          "$dir/dotnet" --list-runtimes
       - name: Install lavapipe (Vulkan on the CPU)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
@@ -154,7 +171,7 @@ jobs:
         run: dotnet build samples/Triangle.Desktop -c Release -p:Version=$VERSION
       # Not on our own Mac: its runner is a daemon of an account that isn't logged in, so it has Metal (the tests'
       # offscreen readback passes there) but no window server, and making a window hangs (run 52349385090). The samples
-      # still build there, and run in a window on GitHub's Macs: osx-x64 always, osx-arm64 when ours isn't free.
+      # still build there, and run in a window when these jobs run on GitHub's Macs instead.
       - name: Run the desktop sample in a window (the CAMetalLayer host)
         if: runner.os == 'macOS' && runner.environment != 'self-hosted'
         timeout-minutes: 5
@@ -231,36 +248,19 @@ jobs:
 
   ios:
     name: iOS (simulator)
-    runs-on: macos-latest
+    needs: mac
+    # Whatever became of the mac job: without its answer, GitHub's runner
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.mac.outputs.label || 'macos-latest' }}
     env:
       MSBUILDDISABLENODEREUSE: 1
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-dotnet@v5
-        with:
-          global-json-file: global.json
-      - run: dotnet workload install ios
-      # .NET for iOS needs the Xcode it was built against; the runner's default can be older
-      - name: Select the Xcode the ios workload needs
-        run: |
-          ls -d /Applications/Xcode*.app
-          required="$(dotnet build tests/Paradise.WebGPU.Tests.iOS -c Release 2>&1 | sed -nE 's/.*requires Xcode ([0-9.]+)\..*/\1/p' | head -1)"
-          echo "the workload requires Xcode ${required:-(no requirement reported)}"
-          if [[ -n "$required" ]]; then
-            # The image's Xcode_<major.minor>.app is a symlink; tools looked up through a path in it aren't found, so name the real one
-            xcode="$(cd "/Applications/Xcode_$required.app" && pwd -P)"
-            echo "using $xcode"
-            sudo xcode-select -s "$xcode"
-            # xcrun follows DEVELOPER_DIR; the iOS SDK follows XcodeLocation (an MSBuild property, also read from the environment)
-            # before the runner image's Settings.plist, which names its default Xcode
-            echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
-            echo "XcodeLocation=$xcode" >> "$GITHUB_ENV"
-          fi
-          xcodebuild -version
-          # The trial build above left MSBuild nodes running with the default Xcode's environment; later builds would reuse them
-          dotnet build-server shutdown
+      # First, and with the Xcode the machine has: Dawn's libraries are Google's, and need no more than a linker. So the
+      # package has them also when the steps after this fail, as they do while the ios workload asks for an Xcode that
+      # isn't there. (Upstream builds them after selecting the workload's Xcode.)
       - name: Dawn's iOS libraries, and the layout checker for the simulator
         run: |
           for rid in ios-arm64 iossimulator; do
@@ -277,6 +277,42 @@ jobs:
             artifacts/layout-check/ios-arm64/
             artifacts/layout-check/iossimulator/
           if-no-files-found: error
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet workload install ios
+      # .NET for iOS needs the Xcode it was built against; the machine's default can be another
+      - name: Select the Xcode the ios workload needs
+        run: |
+          ls -d /Applications/Xcode*.app
+          required="$(dotnet build tests/Paradise.WebGPU.Tests.iOS -c Release 2>&1 | sed -nE 's/.*requires Xcode ([0-9.]+)\..*/\1/p' | head -1)"
+          echo "the workload requires Xcode ${required:-(no requirement reported)}"
+          if [[ -n "$required" ]]; then
+            # GitHub's images name each Xcode by its version (Xcode_<major.minor>.app, a symlink); our own Mac has one
+            # Xcode.app. So: the one named for the version, or else the one that says it is that version.
+            xcode=
+            for app in "/Applications/Xcode_$required.app" /Applications/Xcode*.app; do
+              [[ -d "$app" ]] || continue
+              version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/version.plist" 2>/dev/null || true)"
+              if [[ "$version" == "$required" || "$version" == "$required".* ]]; then
+                # Tools looked up through a symlink's path aren't found, so name the real folder
+                xcode="$(cd "$app" && pwd -P)"
+                break
+              fi
+            done
+            [[ -n "$xcode" ]] || { echo "::error::The ios workload requires Xcode $required, and this machine has none: $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"; exit 1; }
+            echo "using $xcode"
+            # Our own Mac's runner has no sudo: there the two variables below select it, for this job only
+            sudo -n xcode-select -s "$xcode" 2>/dev/null || echo "xcode-select is left as it is (no sudo here)"
+            # xcrun follows DEVELOPER_DIR; the iOS SDK follows XcodeLocation (an MSBuild property, also read from the environment)
+            # before the runner image's Settings.plist, which names its default Xcode
+            echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+            echo "XcodeLocation=$xcode" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR="$xcode/Contents/Developer"
+          fi
+          xcodebuild -version
+          # The trial build above left MSBuild nodes running with the default Xcode's environment; later builds would reuse them
+          dotnet build-server shutdown
       - name: Build the iOS test runner (project references)
         run: dotnet build tests/Paradise.WebGPU.Tests.iOS -c Release -p:Version=$VERSION
       # The binding finds Dawn's functions by name in the app at run time: the app must export them
@@ -379,7 +415,7 @@ jobs:
     needs: [pack, mac]
     # Not the default, success(), which also asks for what pack needs: a failed Android or iOS lane would skip this
     if: ${{ !cancelled() && needs.pack.result == 'success' }}
-    runs-on: ${{ matrix.rid == 'osx-arm64' && needs.mac.outputs.label || matrix.os }}
+    runs-on: ${{ startsWith(matrix.rid, 'osx-') && needs.mac.outputs.label || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -401,6 +437,21 @@ jobs:
           dotnet-version: |
             10.0.x
           global-json-file: global.json
+      # On our own Mac, which is Apple silicon: an x64 .NET ahead of the arm64 one, so that osx-x64 is built for x86-64
+      # and its tests run as x86-64, under Rosetta. It stays in the runner's home folder; a later run finds it there.
+      - name: An x64 .NET, for osx-x64 on Apple silicon
+        if: matrix.rid == 'osx-x64' && runner.arch == 'ARM64'
+        run: |
+          arch -x86_64 /usr/bin/true || { echo "::error::Rosetta isn't installed on this Mac: osx-x64 can't run here"; exit 1; }
+          dir="$HOME/.dotnet-x64"
+          curl -sSfL --retry 5 --retry-delay 5 "https://dot.net/v1/dotnet-install.sh" -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --architecture x64 --install-dir "$dir" --jsonfile global.json
+          bash "$RUNNER_TEMP/dotnet-install.sh" --architecture x64 --install-dir "$dir" --channel 10.0 --runtime dotnet
+          echo "$dir" >> "$GITHUB_PATH"
+          echo "DOTNET_ROOT=$dir" >> "$GITHUB_ENV"
+          file "$dir/dotnet"
+          "$dir/dotnet" --list-sdks
+          "$dir/dotnet" --list-runtimes
       - name: Install lavapipe (Vulkan on the CPU)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
@@ -504,7 +555,7 @@ jobs:
             echo
             echo "Libraries Paradise.WebGPU.Native was packed without: ${MISSING:-none}"
             echo
-            echo "The osx-arm64 lanes ran on: ${MAC:-macos-latest, a GitHub runner}"
+            echo "The macOS and iOS lanes ran on: ${MAC:-GitHub runners}"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:

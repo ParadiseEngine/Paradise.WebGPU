@@ -24,16 +24,18 @@ case "$RID" in
         g++ -shared "$LAYOUT_DIR/webgpu_layout_check.o" "$LAYOUT_DIR/dawn_layout_check.o" -o "$LAYOUT_DIR/libwebgpu_layout_check.so"
         ;;
     osx-*)
+        # For the RID's architecture, whatever this Mac's own: osx-x64 is also linked on Apple silicon (and run under Rosetta)
+        case "$RID" in osx-x64) arch=x86_64 ;; *) arch=arm64 ;; esac
         "$PYTHON" "$ROOT/scripts/mkdef.py" "$header" "$LAYOUT_DIR/webgpu_dawn.exp"
-        clang++ -dynamiclib -o "$NATIVE_DIR/libwebgpu_dawn.dylib" -install_name @rpath/libwebgpu_dawn.dylib \
+        clang++ -arch "$arch" -dynamiclib -o "$NATIVE_DIR/libwebgpu_dawn.dylib" -install_name @rpath/libwebgpu_dawn.dylib \
             -Wl,-exported_symbols_list,"$LAYOUT_DIR/webgpu_dawn.exp" -Wl,-dead_strip \
             -Wl,-force_load,"$DAWN_DIR/lib/libwebgpu_dawn.a" \
             -framework CoreFoundation -framework Foundation -framework IOSurface -framework QuartzCore \
             -framework Cocoa -framework IOKit -framework Metal
         strip -x "$NATIVE_DIR/libwebgpu_dawn.dylib"
-        clang -c -O1 -I"$DAWN_DIR/include" "$check_src" -o "$LAYOUT_DIR/webgpu_layout_check.o"
-        clang++ -c -O1 -std=c++20 -Wno-invalid-offsetof -I"$DAWN_DIR/include" "$dawn_check_src" -o "$LAYOUT_DIR/dawn_layout_check.o"
-        clang++ -dynamiclib "$LAYOUT_DIR/webgpu_layout_check.o" "$LAYOUT_DIR/dawn_layout_check.o" -o "$LAYOUT_DIR/libwebgpu_layout_check.dylib"
+        clang -arch "$arch" -c -O1 -I"$DAWN_DIR/include" "$check_src" -o "$LAYOUT_DIR/webgpu_layout_check.o"
+        clang++ -arch "$arch" -c -O1 -std=c++20 -Wno-invalid-offsetof -I"$DAWN_DIR/include" "$dawn_check_src" -o "$LAYOUT_DIR/dawn_layout_check.o"
+        clang++ -arch "$arch" -dynamiclib "$LAYOUT_DIR/webgpu_layout_check.o" "$LAYOUT_DIR/dawn_layout_check.o" -o "$LAYOUT_DIR/libwebgpu_layout_check.dylib"
         ;;
     android-*)
         # The NDK Dawn's Android build uses (r27d); ANDROID_NDK_HOME points at it
