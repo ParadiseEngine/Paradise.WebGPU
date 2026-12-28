@@ -204,6 +204,9 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       ref: ${{ needs.prepare.outputs.sha }}
+    # To ask whether our own Mac is free for the osx-arm64 lanes; without it, GitHub's runners
+    secrets:
+      RUNNERS_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
 
   release:
     name: Release
@@ -241,14 +244,17 @@ jobs:
           desktop=failure
           lanes=
           missing=
+          mac=
           if [[ -f ci-result/result.env ]]; then
             desktop="$(sed -nE 's/^desktop=(.*)$/\1/p' ci-result/result.env)"
             lanes="$(sed -nE 's/^lanes=(.*)$/\1/p' ci-result/result.env)"
             missing="$(sed -nE 's/^missing=(.*)$/\1/p' ci-result/result.env)"
+            mac="$(sed -nE 's/^mac=(.*)$/\1/p' ci-result/result.env)"
           fi
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
           echo "desktop: $desktop; the other lanes: ${lanes:-unknown}; packed without: ${missing:-nothing}"
           [[ "$desktop" == success ]] || { echo "::error::The desktop lanes did not all pass: nothing is released"; exit 1; }
       - uses: actions/checkout@v6
@@ -263,6 +269,7 @@ jobs:
         env:
           LANES: ${{ steps.gate.outputs.lanes }}
           MISSING: ${{ steps.gate.outputs.missing }}
+          MAC: ${{ steps.gate.outputs.mac }}
         run: |
           source scripts/common.sh
           scripts/next-version.sh --api-diff > "$RUNNER_TEMP/api.diff"
@@ -289,6 +296,9 @@ jobs:
             echo
             echo "Checked by [this run]($RUN_URL):"
             echo "- Desktop, which decides a release (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64: the layout check against the C compiler, the tests, and the tests again from the packages): passed"
+            if [[ -n "$MAC" ]]; then
+              echo "- osx-arm64 was linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), not on a GitHub runner; the other platforms on GitHub's"
+            fi
             for lane in $LANES; do
               case "${lane#*=}" in
                 success) echo "- ${lane%%=*}: passed" ;;
