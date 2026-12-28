@@ -102,7 +102,7 @@ jobs:
             newer=$tag
             [[ -n "$commit" ]] || newer=
             for asset in "Dawn-$commit-windows-latest-Release.tar.gz" "Dawn-$commit-ubuntu-latest-Release.tar.gz" \
-                         "Dawn-$commit-macos-latest-Release.tar.gz" \
+                         "Dawn-$commit-macos-latest-Release.tar.gz" "Dawn-$commit-macos-15-intel-Release.tar.gz" \
                          "dawn-android-$commit.tar.gz" "dawn-apple-$commit.xcframework.tar.gz" "emdawnwebgpu-$tag.remoteport.py"; do
               grep -qxF "$asset" <<< "$assets" || { echo "::notice::Dawn $tag has no $asset yet: not moving to it in this run"; newer=; }
             done
@@ -295,9 +295,9 @@ jobs:
             fi
             echo
             echo "Checked by [this run]($RUN_URL):"
-            echo "- Desktop, which decides a release (win-x64, linux-x64, linux-arm64, osx-arm64: the layout check against the C compiler, the tests, and the tests again from the packages): passed"
+            echo "- Desktop, which decides a release (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64: the layout check against the C compiler, the tests, and the tests again from the packages): passed"
             if [[ -n "$MAC" ]]; then
-              echo "- osx-arm64 was linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), not on a GitHub runner: the layout check and the tests with their offscreen rendering, but not the two samples in a window, which that Mac can't show. The other platforms ran on GitHub's"
+              echo "- osx-arm64 was linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), not on a GitHub runner: the layout check and the tests with their offscreen rendering, but not the two samples in a window, which that Mac can't show. The other platforms ran on GitHub's, osx-x64 with the samples"
             fi
             for lane in $LANES; do
               case "${lane#*=}" in
@@ -433,7 +433,7 @@ jobs:
               what="Moving to Dawn $dawn failed before any test ran: finding the release, fetching its \`dawn.json\` and emdawnwebgpu port, running the generator, or compiling the binding it wrote. Most often the generator can not read something new in \`dawn.json\`." ;;
             desktop)
               title="Dawn $dawn fails the desktop checks$where"
-              what="Dawn $dawn regenerated and compiled, but the desktop lanes did not all pass: the Dawn build for linux-arm64, the natives, layout check and tests of win-x64, linux-x64, linux-arm64 and osx-arm64, the packages, or the tests from the packages." ;;
+              what="Dawn $dawn regenerated and compiled, but the desktop lanes did not all pass: the Dawn build for linux-arm64, the natives, layout check and tests of win-x64, linux-x64, linux-arm64, osx-arm64 and osx-x64, the packages, or the tests from the packages." ;;
             release)
               title="Dawn $dawn passed, but releasing v$VERSION failed$where"
               what="Every desktop lane passed, and then the release failed: the fast-forward of \`$GITHUB_REF_NAME\` (it moved during the run), the tag, or the GitHub release."

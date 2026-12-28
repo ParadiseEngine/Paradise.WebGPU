@@ -96,6 +96,7 @@ jobs:
           - { rid: linux-x64, os: ubuntu-24.04, manylinux: x86_64 }
           - { rid: linux-arm64, os: ubuntu-24.04-arm, manylinux: aarch64 }
           - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
     defaults:
       run:
         shell: bash
@@ -153,7 +154,7 @@ jobs:
         run: dotnet build samples/Triangle.Desktop -c Release -p:Version=$VERSION
       # Not on our own Mac: its runner is a daemon of an account that isn't logged in, so it has Metal (the tests'
       # offscreen readback passes there) but no window server, and making a window hangs (run 52349385090). The samples
-      # still build there, and run in a window on GitHub's macos-latest when ours isn't free.
+      # still build there, and run in a window on GitHub's Macs: osx-x64 always, osx-arm64 when ours isn't free.
       - name: Run the desktop sample in a window (the CAMetalLayer host)
         if: runner.os == 'macOS' && runner.environment != 'self-hosted'
         timeout-minutes: 5
@@ -354,7 +355,7 @@ jobs:
         run: |
           # Every desktop library must be there. One of the others missing (its lane failed before it uploaded any) is
           # packed without, and said: here, in the result, and in the release's notes
-          for rid in win-x64 linux-x64 linux-arm64 osx-arm64; do
+          for rid in win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64; do
             [[ -d "artifacts/native/$rid" ]] || { echo "::error::no natives for $rid"; exit 1; }
           done
           missing=
@@ -387,6 +388,7 @@ jobs:
           - { rid: linux-x64, os: ubuntu-24.04 }
           - { rid: linux-arm64, os: ubuntu-24.04-arm }
           - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
     defaults:
       run:
         shell: bash
@@ -465,7 +467,7 @@ jobs:
           disable-animations: true
           script: scripts/run-android-tests.sh tests/Paradise.WebGPU.Tests.Android/bin/Release/net11.0-android/dev.paradise.webgpu.tests-Signed.apk
 
-  # What a release waits for: the desktop lanes decide (Dawn for linux-arm64, the four natives with their tests, the
+  # What a release waits for: the desktop lanes decide (Dawn for linux-arm64, the five natives with their tests, the
   # packages, and the tests against the packages). Android, iOS and the browser are reported.
   # release.yml reads it from the artifact ci-result, not from outputs of this workflow: when a job here found no runner
   # ("abandoned"), the outputs reached the caller empty.
