@@ -17,6 +17,14 @@ on:
         description: The commit to build and test (default, the commit the workflow runs on)
         type: string
         default: ''
+    secrets:
+      # To ask whether our own Mac is free (the mac job)
+      RUNNERS_TOKEN:
+        required: false
+
+# Reading is all the jobs need, on GitHub's runners or on our Mac; the dawn job asks for more itself
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.version }}
@@ -37,10 +45,49 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
 
+  # Picks who runs the osx-arm64 lanes: our own Mac, the runner whose label the variable MAC_RUNNER names, while it is
+  # online and idle; GitHub's macos-latest otherwise. GitHub drops a job that no hosted Mac takes within 15 minutes, and
+  # for arm64 Macs that happens on some days to every job, so asking ours first is what gets a release through.
+  # Listing runners takes a token with read access to the repository's administration, the secret RUNNERS_TOKEN; without
+  # it, or on any error, GitHub's. Forks' and Dependabot's pull requests never ask. This only routes: what keeps their
+  # code off the Mac is that their runs wait for approval (Settings, Actions).
+  # The answer is a snapshot: a Mac that goes to sleep, or takes another run's job, right after it leaves its job waiting.
+  mac:
+    name: Pick the Mac
+    runs-on: ubuntu-24.04
+    outputs:
+      label: ${{ steps.mac.outputs.label }}
+    steps:
+      - name: Is our Mac free
+        id: mac
+        if: >-
+          vars.MAC_RUNNER != ''
+          && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository
+          && github.event.pull_request.user.login != 'dependabot[bot]'))
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ secrets.RUNNERS_TOKEN }}
+          LABEL: ${{ vars.MAC_RUNNER }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No RUNNERS_TOKEN secret: the osx-arm64 lanes run on GitHub's runners."
+          elif ! free=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" \
+            --jq '[.runners[] | select(.status == "online" and (.busy | not) and any(.labels[]; .name == env.LABEL))] | length'); then
+            echo "::warning::Couldn't list the runners (has RUNNERS_TOKEN expired?): the osx-arm64 lanes run on GitHub's runners."
+          elif [ "$free" -gt 0 ]; then
+            echo "$LABEL is online and idle: the osx-arm64 lanes run there."
+            echo "label=$LABEL" >> "$GITHUB_OUTPUT"
+          else
+            echo "$LABEL is busy or offline: the osx-arm64 lanes run on GitHub's runners."
+          fi
+
   native:
     name: Native (${{ matrix.rid }})
-    needs: dawn
-    runs-on: ${{ matrix.os }}
+    needs: [dawn, mac]
+    # Whatever became of the mac job: without its answer, GitHub's runners
+    if: ${{ !cancelled() && needs.dawn.result == 'success' }}
+    runs-on: ${{ matrix.rid == 'osx-arm64' && needs.mac.outputs.label || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -323,10 +370,10 @@ jobs:
 
   package-check:
     name: Package check (${{ matrix.rid }})
-    needs: pack
+    needs: [pack, mac]
     # Not the default, success(), which also asks for what pack needs: a failed Android or iOS lane would skip this
     if: ${{ !cancelled() && needs.pack.result == 'success' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.rid == 'osx-arm64' && needs.mac.outputs.label || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -361,6 +408,11 @@ jobs:
           path: artifacts
       # Only the layout checker comes from the build: webgpu_dawn and Paradise.WebGPU come from the packages
       - run: rm -rf artifacts/native
+      # A machine that stays keeps NuGet's packages folder, where a package is its id and version: a version built
+      # twice (a dry run's, a run's second attempt) would be tested from the first build. GitHub's runners start empty.
+      - name: A NuGet packages folder of this job's own (our Mac)
+        if: runner.environment == 'self-hosted'
+        run: echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages" >> "$GITHUB_ENV"
       - name: Test against the packages
         run: |
           dotnet build tests/Paradise.WebGPU.Tests -c Release -p:Version=$VERSION -p:NativeSource=package -o artifacts/package-test
@@ -415,7 +467,7 @@ jobs:
   # ("abandoned"), the outputs reached the caller empty.
   result:
     name: Result
-    needs: [dawn, native, android, ios, browser, pack, package-check, package-check-android]
+    needs: [mac, dawn, native, android, ios, browser, pack, package-check, package-check-android]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
@@ -430,6 +482,7 @@ jobs:
           IOS: ${{ needs.ios.result }}
           BROWSER: ${{ needs.browser.result }}
           MISSING: ${{ needs.pack.outputs.missing }}
+          MAC: ${{ needs.mac.outputs.label }}
         run: |
           desktop=success
           for result in "$DAWN" "$NATIVE" "$PACK" "$PACKAGE_CHECK"; do
@@ -437,13 +490,15 @@ jobs:
           done
           lanes="android=$ANDROID android-emulator=$ANDROID_EMULATOR ios=$IOS browser=$BROWSER"
           mkdir -p ci-result
-          printf 'desktop=%s\nlanes=%s\nmissing=%s\n' "$desktop" "$lanes" "$MISSING" > ci-result/result.env
+          printf 'desktop=%s\nlanes=%s\nmissing=%s\nmac=%s\n' "$desktop" "$lanes" "$MISSING" "$MAC" > ci-result/result.env
           {
             echo "Desktop, which decides a release: **$desktop** (dawn=$DAWN native=$NATIVE pack=$PACK package-check=$PACKAGE_CHECK)"
             echo
             echo "Reported, not waited for: $lanes"
             echo
             echo "Libraries Paradise.WebGPU.Native was packed without: ${MISSING:-none}"
+            echo
+            echo "The osx-arm64 lanes ran on: ${MAC:-macos-latest, a GitHub runner}"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
