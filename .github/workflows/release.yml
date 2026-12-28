@@ -297,7 +297,7 @@ jobs:
             echo "Checked by [this run]($RUN_URL):"
             echo "- Desktop, which decides a release (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64: the layout check against the C compiler, the tests, and the tests again from the packages): passed"
             if [[ -n "$MAC" ]]; then
-              echo "- osx-arm64 was linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), not on a GitHub runner: the layout check and the tests with their offscreen rendering, but not the two samples in a window, which that Mac can't show. The other platforms ran on GitHub's, osx-x64 with the samples"
+              echo "- The macOS libraries were linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), an Apple silicon machine, not on GitHub runners: osx-x64 as x86-64 under Rosetta, not on an Intel Mac. Both with the layout check and the tests with their offscreen rendering, but not the two samples in a window, which that Mac can't show. The iOS lane ran there too. The other platforms ran on GitHub's"
             fi
             for lane in $LANES; do
               case "${lane#*=}" in
@@ -444,7 +444,9 @@ jobs:
               published="v$VERSION: the tag, and the GitHub release with the packages. Nothing on nuget.org."
               next="Run the failed job of that run again: it pushes the same packages. No later run pushes this version. Then close this issue by hand." ;;
             lanes)
-              title="v$VERSION is released, but a lane that does not decide a release failed$where"
+              went="is released"
+              [[ "$PUBLISH" == true ]] || went="passed the desktop lanes"
+              title="v$VERSION $went, but a lane that does not decide a release failed$where"
               what="Dawn $dawn went through as v$VERSION on the desktop lanes. The others: $LANES. A platform whose lane failed is unchecked in v$VERSION. Paradise.WebGPU.Native was packed without libraries for: ${MISSING:-none (every platform has its libraries)}."
               published="v$VERSION."
               next="Releases go on while such a lane fails, and each rewrites this issue; the first whose lanes all pass closes it. The lane itself is fixed through a pull request."

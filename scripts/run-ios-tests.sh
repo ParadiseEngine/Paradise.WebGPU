@@ -10,6 +10,8 @@ import json, sys
 devices = json.load(sys.stdin)["devices"]
 print(next(d["udid"] for runtime, ds in sorted(devices.items(), reverse=True) if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")))')"
 echo "simulator $udid"
+# A machine that stays (our own Mac's runner) must not be left with a simulator running
+trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true' EXIT
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
