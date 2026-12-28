@@ -152,12 +152,18 @@ jobs:
         run: dotnet run --project tests/Paradise.WebGPU.Tests -c Release --no-build -- --output Detailed
       - name: Build the desktop sample
         run: dotnet build samples/Triangle.Desktop -c Release -p:Version=$VERSION
+      # Not on our own Mac: its runner is a daemon of an account that isn't logged in, so it has Metal (the tests'
+      # offscreen readback passes there) but no window server, and making a window hangs (run 52349385090). The samples
+      # still build there, and run in a window on GitHub's Macs: osx-x64 always, osx-arm64 when ours isn't free.
       - name: Run the desktop sample in a window (the CAMetalLayer host)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.environment != 'self-hosted'
+        timeout-minutes: 5
         run: dotnet run --project samples/Triangle.Desktop -c Release --no-build -- --frames 60
       - name: Build the Avalonia sample
         run: dotnet build samples/Triangle.Avalonia -c Release -p:Version=$VERSION
       - name: Run the Avalonia sample's viewport for 60 frames
+        if: runner.environment != 'self-hosted'
+        timeout-minutes: 5
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get install -y --no-install-recommends xvfb

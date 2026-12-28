@@ -297,7 +297,7 @@ jobs:
             echo "Checked by [this run]($RUN_URL):"
             echo "- Desktop, which decides a release (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64: the layout check against the C compiler, the tests, and the tests again from the packages): passed"
             if [[ -n "$MAC" ]]; then
-              echo "- osx-arm64 was linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), not on a GitHub runner; the other platforms on GitHub's"
+              echo "- osx-arm64 was linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), not on a GitHub runner: the layout check and the tests with their offscreen rendering, but not the two samples in a window, which that Mac can't show. The other platforms ran on GitHub's, osx-x64 with the samples"
             fi
             for lane in $LANES; do
               case "${lane#*=}" in
