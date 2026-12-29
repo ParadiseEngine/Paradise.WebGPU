@@ -367,12 +367,10 @@ jobs:
   pack:
     name: Pack
     needs: [native, android, ios]
-    # Desktop decides: a failed Android or iOS lane still fails the run, but doesn't keep the desktop packages from being
-    # packed and checked
-    if: ${{ !cancelled() && needs.native.result == 'success' }}
+    # Every lane's libraries go into the package, so each of them must have passed. Spelled out, because the default,
+    # success(), also asks for the mac job, and without its answer the lanes simply ran on GitHub's runners
+    if: ${{ !cancelled() && needs.native.result == 'success' && needs.android.result == 'success' && needs.ios.result == 'success' }}
     runs-on: ubuntu-24.04
-    outputs:
-      missing: ${{ steps.pack.outputs.missing }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -387,22 +385,9 @@ jobs:
           merge-multiple: true
       - run: find artifacts -type f | sort
       - name: Pack
-        id: pack
         run: |
-          # Every desktop library must be there. One of the others missing (its lane failed before it uploaded any) is
-          # packed without, and said: here, in the result, and in the release's notes
-          for rid in win-x64 linux-x64 linux-arm64 osx-arm64 osx-x64; do
-            [[ -d "artifacts/native/$rid" ]] || { echo "::error::no natives for $rid"; exit 1; }
-          done
-          missing=
-          for rid in android-arm64 android-x64 ios-arm64 iossimulator; do
-            [[ -d "artifacts/native/$rid" ]] || { echo "::warning::no natives for $rid: Paradise.WebGPU.Native is packed without them"; missing="$missing $rid"; }
-          done
-          echo "missing=${missing# }" >> "$GITHUB_OUTPUT"
-          allow=
-          [[ -z "$missing" ]] || allow=-p:AllowMissingNatives=true
           for project in src/Paradise.WebGPU src/Paradise.WebGPU.Native src/Paradise.WebGPU.Browser; do
-            dotnet pack $project -c Release -o artifacts/packages -p:Version=$VERSION $allow
+            dotnet pack $project -c Release -o artifacts/packages -p:Version=$VERSION
           done
       - uses: actions/upload-artifact@v7
         with:
@@ -413,7 +398,7 @@ jobs:
   package-check:
     name: Package check (${{ matrix.rid }})
     needs: [pack, mac]
-    # Not the default, success(), which also asks for what pack needs: a failed Android or iOS lane would skip this
+    # Not the default, success(): see pack
     if: ${{ !cancelled() && needs.pack.result == 'success' }}
     runs-on: ${{ startsWith(matrix.rid, 'osx-') && needs.mac.outputs.label || matrix.os }}
     strategy:
@@ -477,7 +462,7 @@ jobs:
 
   package-check-android:
     name: Package check (android, emulator)
-    # android: its layout checker; without it there is nothing to run. Like package-check, whatever became of iOS
+    # android: its layout checker. The condition: see pack
     needs: [pack, android]
     if: ${{ !cancelled() && needs.pack.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-24.04
@@ -518,10 +503,8 @@ jobs:
           disable-animations: true
           script: scripts/run-android-tests.sh tests/Paradise.WebGPU.Tests.Android/bin/Release/net11.0-android/dev.paradise.webgpu.tests-Signed.apk
 
-  # What a release waits for: the desktop lanes decide (Dawn for linux-arm64, the five natives with their tests, the
-  # packages, and the tests against the packages). Android, iOS and the browser are reported.
-  # release.yml reads it from the artifact ci-result, not from outputs of this workflow: when a job here found no runner
-  # ("abandoned"), the outputs reached the caller empty.
+  # What a release waits for: every lane. release.yml reads it from the artifact ci-result, not from outputs of this
+  # workflow: when a job here found no runner ("abandoned"), the outputs reached the caller empty.
   result:
     name: Result
     needs: [mac, dawn, native, android, ios, browser, pack, package-check, package-check-android]
@@ -532,28 +515,25 @@ jobs:
         env:
           DAWN: ${{ needs.dawn.result }}
           NATIVE: ${{ needs.native.result }}
-          PACK: ${{ needs.pack.result }}
-          PACKAGE_CHECK: ${{ needs.package-check.result }}
           ANDROID: ${{ needs.android.result }}
-          ANDROID_EMULATOR: ${{ needs.package-check-android.result }}
           IOS: ${{ needs.ios.result }}
           BROWSER: ${{ needs.browser.result }}
-          MISSING: ${{ needs.pack.outputs.missing }}
+          PACK: ${{ needs.pack.result }}
+          PACKAGE_CHECK: ${{ needs.package-check.result }}
+          ANDROID_EMULATOR: ${{ needs.package-check-android.result }}
           MAC: ${{ needs.mac.outputs.label }}
         run: |
-          desktop=success
-          for result in "$DAWN" "$NATIVE" "$PACK" "$PACKAGE_CHECK"; do
-            [[ "$result" == success ]] || desktop=failure
+          lanes="dawn=$DAWN native=$NATIVE android=$ANDROID ios=$IOS browser=$BROWSER pack=$PACK package-check=$PACKAGE_CHECK android-emulator=$ANDROID_EMULATOR"
+          passed=success
+          for lane in $lanes; do
+            [[ "${lane#*=}" == success ]] || passed=failure
           done
-          lanes="android=$ANDROID android-emulator=$ANDROID_EMULATOR ios=$IOS browser=$BROWSER"
           mkdir -p ci-result
-          printf 'desktop=%s\nlanes=%s\nmissing=%s\nmac=%s\n' "$desktop" "$lanes" "$MISSING" "$MAC" > ci-result/result.env
+          printf 'passed=%s\nlanes=%s\nmac=%s\n' "$passed" "$lanes" "$MAC" > ci-result/result.env
           {
-            echo "Desktop, which decides a release: **$desktop** (dawn=$DAWN native=$NATIVE pack=$PACK package-check=$PACKAGE_CHECK)"
+            echo "Every lane must pass for a release: **$passed**"
             echo
-            echo "Reported, not waited for: $lanes"
-            echo
-            echo "Libraries Paradise.WebGPU.Native was packed without: ${MISSING:-none}"
+            echo "$lanes"
             echo
             echo "The macOS and iOS lanes ran on: ${MAC:-GitHub runners}"
           } >> "$GITHUB_STEP_SUMMARY"
