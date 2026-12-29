@@ -11,7 +11,7 @@ name: Release
 #   2. Its version (scripts/next-version.sh): Dawn's own. The tag is the Dawn release's tag (v20261225.195847) and the
 #      packages' version the same numbers (20261225.195847.0); a further release of the same Dawn release is .1, .2, ...
 #   3. The whole of ci.yml on the candidate, which builds the packages with that version.
-#   4. When every desktop lane passed (Android, iOS and the browser are reported, and don't decide): fast-forward the
+#   4. When every lane passed (desktop, Android, iOS and the browser): fast-forward the
 #      branch to the candidate, tag it, publish the GitHub release with the packages attached, and push them to
 #      nuget.org.
 #   5. When something failed: nothing is published, and the one open issue labelled dawn-bump is opened, or updated.
@@ -210,16 +210,15 @@ jobs:
   release:
     name: Release
     needs: [prepare, ci]
-    # Whatever ci.yml's result: its desktop lanes decide, and another lane's failure fails it too. What it found is in its
-    # artifact ci-result, which the first steps read; when the desktop lanes didn't all pass, this job fails there.
+    # After ci.yml, whatever its result: what it found is in its artifact ci-result, which the first steps read, and when
+    # not every lane passed this job fails there. (Not needs.ci.result alone: the report below wants to know which.)
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.action != 'none' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     outputs:
-      desktop: ${{ steps.gate.outputs.desktop }}
+      passed: ${{ steps.gate.outputs.passed }}
       lanes: ${{ steps.gate.outputs.lanes }}
-      missing: ${{ steps.gate.outputs.missing }}
     env:
       ACTION: ${{ needs.prepare.outputs.action }}
       PUBLISH: ${{ needs.prepare.outputs.publish }}
@@ -238,25 +237,22 @@ jobs:
         with:
           name: ci-result
           path: ci-result
-      - name: Did every desktop lane pass?
+      - name: Did every lane pass?
         id: gate
         run: |
-          desktop=failure
+          passed=failure
           lanes=
-          missing=
           mac=
           if [[ -f ci-result/result.env ]]; then
-            desktop="$(sed -nE 's/^desktop=(.*)$/\1/p' ci-result/result.env)"
+            passed="$(sed -nE 's/^passed=(.*)$/\1/p' ci-result/result.env)"
             lanes="$(sed -nE 's/^lanes=(.*)$/\1/p' ci-result/result.env)"
-            missing="$(sed -nE 's/^missing=(.*)$/\1/p' ci-result/result.env)"
             mac="$(sed -nE 's/^mac=(.*)$/\1/p' ci-result/result.env)"
           fi
-          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
-          echo "missing=$missing" >> "$GITHUB_OUTPUT"
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
-          echo "desktop: $desktop; the other lanes: ${lanes:-unknown}; packed without: ${missing:-nothing}"
-          [[ "$desktop" == success ]] || { echo "::error::The desktop lanes did not all pass: nothing is released"; exit 1; }
+          echo "every lane passed: $passed (${lanes:-no result from ci.yml})"
+          [[ "$passed" == success ]] || { echo "::error::Not every lane passed: nothing is released"; exit 1; }
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.prepare.outputs.sha }}
@@ -267,8 +263,6 @@ jobs:
           path: packages
       - name: Write the release notes
         env:
-          LANES: ${{ steps.gate.outputs.lanes }}
-          MISSING: ${{ steps.gate.outputs.missing }}
           MAC: ${{ steps.gate.outputs.mac }}
         run: |
           source scripts/common.sh
@@ -294,23 +288,17 @@ jobs:
               echo "</details>"
             fi
             echo
-            echo "Checked by [this run]($RUN_URL):"
-            echo "- Desktop, which decides a release (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64: the layout check against the C compiler, the tests, and the tests again from the packages): passed"
+            echo "Checked by [this run]($RUN_URL), every lane of which passed:"
+            echo "- Desktop (win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64): the layout check against the C compiler, the tests, and the tests again from the packages"
+            echo "- Android (arm64, x64): the libraries, and the checks on an emulator"
+            echo "- iOS: the libraries, and the checks in an iPhone simulator"
+            echo "- The browser: the tests and the sample in headless Chromium"
             if [[ -n "$MAC" ]]; then
-              echo "- The macOS libraries were linked and tested on ParadiseEngine's own Mac (the runner \`$MAC\`), an Apple silicon machine, not on GitHub runners: osx-x64 as x86-64 under Rosetta, not on an Intel Mac. Both with the layout check and the tests with their offscreen rendering, but not the two samples in a window, which that Mac can't show. The iOS lane ran there too. The other platforms ran on GitHub's"
+              echo
+              echo "The macOS and iOS lanes ran on ParadiseEngine's own Mac (the runner \`$MAC\`), an Apple silicon machine, not on GitHub runners. So osx-x64 was linked for x86-64 and tested under Rosetta, not on an Intel Mac; and the two samples that open a window were built but not shown, which that Mac can't do."
             fi
-            for lane in $LANES; do
-              case "${lane#*=}" in
-                success) echo "- ${lane%%=*}: passed" ;;
-                *) echo "- ${lane%%=*}: **${lane#*=}**. A release doesn't wait for this lane: its platform is unchecked in this version" ;;
-              esac
-            done
             echo
             echo "Packages, attached below: \`Paradise.WebGPU\`, \`Paradise.WebGPU.Native\` and \`Paradise.WebGPU.Browser\` $VERSION, which is Dawn's version: NuGet writes it with three numbers and without leading zeros."
-            if [[ -n "$MISSING" ]]; then
-              echo
-              echo "**This version's \`Paradise.WebGPU.Native\` has no libraries for: $MISSING.** Their lane failed before it built them. The desktop libraries are all there."
-            fi
           } > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
           ls -l packages
@@ -382,26 +370,24 @@ jobs:
       TAG: ${{ needs.prepare.outputs.tag }}
       CI: ${{ needs.ci.result }}
       RELEASE: ${{ needs.release.result }}
-      DESKTOP: ${{ needs.release.outputs.desktop }}
+      PASSED: ${{ needs.release.outputs.passed }}
       LANES: ${{ needs.release.outputs.lanes }}
-      MISSING: ${{ needs.release.outputs.missing }}
       NUGET: ${{ needs.nuget.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open, update or close the issue
         run: |
           set -euo pipefail
-          echo "prepare=$PREPARE action=$ACTION ci=$CI release=$RELEASE desktop=$DESKTOP nuget=$NUGET lanes: $LANES"
+          echo "prepare=$PREPARE action=$ACTION ci=$CI release=$RELEASE passed=$PASSED nuget=$NUGET lanes: $LANES"
           # A person cancelled the run: prepare or release say so (release runs whatever ci.yml's result, unless the run
           # is cancelled). A job GitHub itself gave up on (no runner took it) is a failure like another, and is reported.
           if [[ "$PREPARE" == cancelled || "$RELEASE" == cancelled ]]; then echo "The run was cancelled: no report"; exit 0; fi
           if [[ "$PREPARE" != success ]]; then stage=prepare
           elif [[ "$ACTION" == none ]]; then echo "Nothing was due: no report"; exit 0
           elif [[ "$RELEASE" == skipped ]]; then echo "The run was cancelled before the release: no report"; exit 0
-          elif [[ "$DESKTOP" != success ]]; then stage=desktop
+          elif [[ "$PASSED" != success ]]; then stage=checks
           elif [[ "$RELEASE" != success ]]; then stage=release
           elif [[ "$NUGET" == failure ]]; then stage=nuget
-          elif grep -qE '=(failure|cancelled|abandoned|timed_out)' <<< "$LANES"; then stage=lanes
           else stage=passed
           fi
           where=
@@ -429,27 +415,18 @@ jobs:
             prepare)
               title="Dawn $dawn can not be regenerated$where"
               what="Moving to Dawn $dawn failed before any test ran: finding the release, fetching its \`dawn.json\` and emdawnwebgpu port, running the generator, or compiling the binding it wrote. Most often the generator can not read something new in \`dawn.json\`." ;;
-            desktop)
-              title="Dawn $dawn fails the desktop checks$where"
-              what="Dawn $dawn regenerated and compiled, but the desktop lanes did not all pass: the Dawn build for linux-arm64, the natives, layout check and tests of win-x64, linux-x64, linux-arm64, osx-arm64 and osx-x64, the packages, or the tests from the packages." ;;
+            checks)
+              title="Dawn $dawn fails the checks$where"
+              what="Dawn $dawn regenerated and compiled, but not every lane passed, and every lane must: ${LANES:-ci.yml gave no result}." ;;
             release)
               title="Dawn $dawn passed, but releasing $TAG failed$where"
-              what="Every desktop lane passed, and then the release failed: the fast-forward of \`$GITHUB_REF_NAME\` (it moved during the run), the tag, or the GitHub release."
+              what="Every lane passed, and then the release failed: the fast-forward of \`$GITHUB_REF_NAME\` (it moved during the run), the tag, or the GitHub release."
               next="The next run finds the pin unreleased, and releases it. Nothing to do unless it fails again." ;;
             nuget)
               title="$TAG is released here, but not on nuget.org"
               what="$TAG is tagged, and its packages are on its GitHub release, but the push to nuget.org failed. Check the trusted publishing policy on nuget.org (this repository, the workflow file \`release.yml\`) and the repository variable \`NUGET_USER\`."
               published="$TAG: the tag, and the GitHub release with the packages. Nothing on nuget.org."
               next="Run the failed job of that run again: it pushes the same packages. No later run pushes this version. Then close this issue by hand." ;;
-            lanes)
-              went="is released"
-              [[ "$PUBLISH" == true ]] || went="passed the desktop lanes"
-              title="$TAG $went, but a lane that does not decide a release failed$where"
-              what="Dawn $dawn went through as $TAG on the desktop lanes. The others: $LANES. A platform whose lane failed is unchecked in $TAG. Paradise.WebGPU.Native was packed without libraries for: ${MISSING:-none (every platform has its libraries)}."
-              published="$TAG."
-              next="Releases go on while such a lane fails, and each rewrites this issue; the first whose lanes all pass closes it. The lane itself is fixed through a pull request."
-              # What is new here is which lanes fail, not the Dawn release: without this, every release would comment
-              state="lanes $(tr ' ' '\n' <<< "$LANES" | grep -vE '=(success|skipped)$' | tr '\n' ' ')" ;;
           esac
           [[ "$PUBLISH" == true ]] || published="Nothing: a dry run."
 
