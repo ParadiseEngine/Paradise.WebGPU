@@ -89,6 +89,26 @@ For a browser app, publish with `<RunAOTCompilation>true</RunAOTCompilation>`. W
 
 The build files set `WasmCachePath` to a writable folder, because the emdawnwebgpu port must build into Emscripten's cache, and the SDK's cache is read-only. On Windows, that folder must be on the same drive as the .NET SDK.
 
+## Experimental: NativeAOT-LLVM in the browser
+
+**An experiment, not a supported platform.** A `browser-wasm` app can also be compiled ahead of time with [NativeAOT-LLVM](https://github.com/dotnet/runtimelab/tree/feature/NativeAOT-LLVM), dotnet/runtimelab's experimental compiler, instead of the WebAssembly SDK's Mono runtime. [`browser-aot.yml`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/.github/workflows/browser-aot.yml) builds [`tests/Paradise.WebGPU.Tests.BrowserAot`](https://github.com/ParadiseEngine/Paradise.WebGPU/tree/main/tests/Paradise.WebGPU.Tests.BrowserAot) that way and runs it in headless Chromium, when its own files change or by hand. It is not part of `ci.yml`, and no release waits for it: a release may break it.
+
+What works, with the compiler's version 10.0.0-rc.1.26357.1 and Emscripten 4.0.10: every check the browser lane runs (struct layouts and enum values against emdawnwebgpu's `webgpu.h`, marshalling, the offscreen triangle read back, compute, error scopes, device loss, out chains), from project references and from the packages. `Paradise.WebGPU.Browser`'s build files do their part by themselves: the compiler's link step takes the emdawnwebgpu port from the same `EmccFlags`, and the `webgpu_dawn` P/Invokes become direct calls (`DirectPInvoke`).
+
+What an app must do itself (the test project is the example):
+
+- **The compiler.** Target `net10.0` (there is no compiler for .NET 11 yet) and reference `Microsoft.DotNet.ILCompiler.LLVM` and `runtime.<host RID>.Microsoft.DotNet.ILCompiler.LLVM`, in the same version, from the `dotnet-experimental` feed, with `PublishTrimmed`, `SelfContained` and `MSBuildEnableWorkloadResolver=false`, and without `PublishAot`. It runs on linux-x64 and win-x64 hosts, and needs no `wasm-tools` workload.
+- **Emscripten, in `EMSDK`, from 4.0.10 to 6.0.9.** The port needs 4.0.10 or newer; the clang of 6.0.10 and newer refuses the compiler's bitcode. 4.0.10, 5.0.7, 6.0.6, 6.0.8 and 6.0.9 passed; 3.1.56 (which the compiler itself is tested with), 6.0.10, 6.0.13 and 7.0.5 failed to build.
+- **`<DotNetJsApi>true</DotNetJsApi>`.** It gives the app the compiler's own `dotnet.js`, with `JSImport` and `JSExport`, and an async `Main` whose awaits (the `Task.Delay` in `ProcessEventsUntilAsync` among them) resume from the browser's event loop. Without it, `Main` runs to its end on the page's thread, and an async `Main` blocks there, waiting for requests that only the event loop can complete: the checks stopped at the first one. The page starts it with `(await dotnet.create()).runMain('<assembly name>', [])`; there is no `_framework` folder and no boot manifest.
+
+Not tried: a canvas surface and a frame loop (the web sample), threads, Windows as the build host, and how fast it is.
+
+```bash
+git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk && ~/emsdk/emsdk install 4.0.10 && ~/emsdk/emsdk activate 4.0.10
+EMSDK=~/emsdk dotnet publish tests/Paradise.WebGPU.Tests.BrowserAot -c Release -o artifacts/web/aot
+python scripts/verify-web.py artifacts/web/aot tests
+```
+
 ## Building
 
 ```bash

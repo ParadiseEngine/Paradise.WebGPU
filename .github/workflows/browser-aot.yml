@@ -1,0 +1,75 @@
+name: Browser NativeAOT-LLVM (experimental)
+
+# EXPERIMENTAL, and on purpose not a job of ci.yml: the checks of the browser lane, compiled with NativeAOT-LLVM
+# (dotnet/runtimelab's feature/NativeAOT-LLVM) instead of the WebAssembly SDK's Mono runtime, and run in headless
+# Chromium. release.yml waits for ci.yml only, so an experimental compiler can't hold a release back.
+# See the README, "Experimental: NativeAOT-LLVM in the browser".
+on:
+  # Only for changes to what it builds on its own: everything else is ci.yml's
+  pull_request:
+    paths:
+      - .github/workflows/browser-aot.yml
+      - tests/Paradise.WebGPU.Tests.BrowserAot/**
+      - src/Paradise.WebGPU.Browser/buildTransitive/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-aot-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Dawn's emdawnwebgpu remote port needs 4.0.10 or newer; the compiler's bitcode is refused by the clang of 6.0.10 and
+  # newer ("Target-incompatible DataLayout"). 4.0.10, 5.0.7, 6.0.6, 6.0.8 and 6.0.9 passed with compiler 10.0.0-rc.1.26357.1.
+  EMSCRIPTEN_VERSION: 4.0.10
+  VERSION: 0.1.0-aot.${{ github.run_number }}
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  browser-aot:
+    name: Browser (NativeAOT-LLVM, headless Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      # The compiler's packages run on the SDK alone: no wasm-tools workload
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: |
+          pip install playwright pillow
+          playwright install --with-deps chromium
+      - name: Cache Emscripten
+        id: emsdk
+        uses: actions/cache@v6
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ runner.os }}-${{ env.EMSCRIPTEN_VERSION }}
+      - name: Install Emscripten
+        if: steps.emsdk.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git ~/emsdk
+          ~/emsdk/emsdk install "$EMSCRIPTEN_VERSION"
+          ~/emsdk/emsdk activate "$EMSCRIPTEN_VERSION"
+      - run: echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+      - name: Publish the checks with NativeAOT-LLVM (project references)
+        run: dotnet publish tests/Paradise.WebGPU.Tests.BrowserAot -c Release -o artifacts/web/aot -p:Version=$VERSION
+      - name: Run them (layout check against emdawnwebgpu, marshalling, offscreen readback, flows)
+        run: python scripts/verify-web.py artifacts/web/aot tests
+      - name: Pack Paradise.WebGPU and Paradise.WebGPU.Browser
+        run: |
+          dotnet pack src/Paradise.WebGPU -c Release -o artifacts/packages -p:Version=$VERSION
+          dotnet pack src/Paradise.WebGPU.Browser -c Release -o artifacts/packages -p:Version=$VERSION
+      # What an app gets: the port and the direct calls come from Paradise.WebGPU.Browser's build files
+      - name: Publish the checks with NativeAOT-LLVM (from the packages)
+        run: |
+          rm -rf tests/Paradise.WebGPU.Tests.BrowserAot/obj tests/Paradise.WebGPU.Tests.BrowserAot/bin
+          dotnet publish tests/Paradise.WebGPU.Tests.BrowserAot -c Release -o artifacts/web/aot-packages -p:Version=$VERSION -p:NativeSource=package
+      - name: Run them
+        run: python scripts/verify-web.py artifacts/web/aot-packages tests
