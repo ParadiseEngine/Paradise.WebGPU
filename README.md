@@ -6,7 +6,7 @@
 
 - **Names:** the packages are `Paradise.WebGPU`, `Paradise.WebGPU.Native` and `Paradise.WebGPU.Browser`, and the namespace is `Paradise.WebGPU`. Nothing else in the API was renamed, so moving from `Olve.WebGPU` is a change of package references and `using` lines.
 - **Every Dawn release, by itself:** upstream releases a new Dawn by itself only when the public API is unchanged, and otherwise waits for a person. Here [`release.yml`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/.github/workflows/release.yml) moves to each Dawn release daily, regenerates, runs the whole CI and publishes, whether the API changed or not. See [Releases and versions](#releases-and-versions).
-- **Versions** go on from upstream's 0.2.2: the first release here is 0.3.0.
+- **Versions are Dawn's:** a release has the version of the Dawn release it wraps, `20261225.195847.0` for Dawn `v20261225.195847`, and there is one for every Dawn release. Upstream's own versions (0.2.2 at the fork) say nothing of the Dawn inside.
 - **Desktop decides a release:** win-x64, linux-x64, linux-arm64, osx-arm64 and osx-x64 must build and pass. Android, iOS and the browser are built and checked as upstream does, and reported, but a release doesn't wait for them. When such a lane fails before it builds its libraries, that version's `Paradise.WebGPU.Native` is published without them, and its release notes say which: on those platforms, read the notes before taking a version.
 
 The binding itself, its generator and its checks are upstream's work. The rest of this README is upstream's, with the names changed.
@@ -163,19 +163,23 @@ No person releases this. Every day at 10:30 UTC, [`release.yml`](https://github.
 
 1. **Finds what to release.** When Dawn has a newer release with every archive the build downloads, it moves the pin to it, fetches that release's `dawn.json` and emdawnwebgpu port, regenerates, compiles the binding, and commits the result as a candidate. When there is no newer release but the pin was never released (the first release, or a pin a person moved in a pull request), the candidate is `main` as it is. Otherwise there is nothing to do.
 2. **Runs the whole CI on the candidate**, building the packages with the version below.
-3. **Releases, if every desktop lane passed:** fast-forwards `main` to the candidate, tags `v<version>`, publishes a GitHub release with the three packages attached, and pushes them to nuget.org. The release notes and each package's release notes name the Dawn release it wraps; the GitHub release also lists the public members added and removed, how the Android, iOS and browser lanes went, and any platform whose libraries the package lacks. When one of those lanes failed, the issue below is opened for it too, and stays open until a release passes them all.
+3. **Releases, if every desktop lane passed:** fast-forwards `main` to the candidate, tags it with Dawn's own tag, publishes a GitHub release with the three packages attached, and pushes them to nuget.org. The release notes and each package's release notes name the Dawn release it wraps; the GitHub release also lists the public members added and removed, how the Android, iOS and browser lanes went, and any platform whose libraries the package lacks. When one of those lanes failed, the issue below is opened for it too, and stays open until a release passes them all.
 4. **If anything failed, publishes nothing** and opens an issue labelled `dawn-bump`. There is one such issue: the next failing run rewrites it (commenting only when what fails is new), and the run that gets a release through closes it. Each run starts again from Dawn's newest release, so a release that could not be taken is skipped once a later one can. To fix a failure, change the generator or the code on `main` through a pull request.
 
-The version ([`scripts/next-version.sh`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/scripts/next-version.sh)):
+The version is Dawn's ([`scripts/next-version.sh`](https://github.com/ParadiseEngine/Paradise.WebGPU/blob/main/scripts/next-version.sh)):
 
-| Since the last release | Version | Example |
+| | Dawn `v20261225.195847` | Dawn `v20261207.011936` |
 |---|---|---|
-| The public API is the same | the next patch | 0.3.0 → 0.3.1 |
-| The public API changed | the next minor | 0.3.1 → 0.4.0 |
+| The release and its Git tag | `v20261225.195847` | `v20261207.011936` |
+| The three packages | `20261225.195847.0` | `20261207.11936.0` |
+| A second release of the same Dawn release | tag `v20261225.195847.1`, packages `20261225.195847.1` | tag `v20261207.011936.1`, packages `20261207.11936.1` |
+| The assemblies (`AssemblyVersion`) | `2026.1225.1958.47` | `2026.1207.119.36` |
 
-The public API is the same when two things are unchanged: `Generated/PublicApi.g.txt`, which has every generated public member on a line, and the hand-written sources in `src/Paradise.WebGPU/`. While the major version is 0, a minor version may also remove or change members, because Dawn does: read the release's list before updating across a minor. A patch never changes the API. The three packages always have the same version.
+The first two numbers are Dawn's date and time; NuGet writes a version with three numbers and without leading zeros, which is all that differs from Dawn's tag. The third number is ours: 0 for the first release that wraps a Dawn release, then 1, 2, … for a further release of the same one. An assembly version's numbers hold 16 bits each, so the assemblies carry the same date and time cut as year, month and day, hour and minute, second. The three packages always have the same version, and newer is always higher.
 
-A change that isn't a Dawn release (a fix to the generator, a new hand-written type) goes out with the next Dawn release, usually within a day or two. To release it at once, or to choose the version (1.0.0, a prerelease), run `release.yml` by hand on `main` with **publish** ticked and, for a chosen version, **version** filled in.
+The version says which Dawn, not whether the API changed: Dawn changes it without notice, and a release here may add, remove or change members. Each release's notes list the public members added and removed since the one before; read them before updating.
+
+A change that isn't a Dawn release (a fix to the generator, a new hand-written type) goes out with the next Dawn release, usually within a day or two. To release it at once, run `release.yml` by hand on `main` with **publish** and **again** ticked: it releases `main` as it is, as the next release of the Dawn release it wraps.
 
 A run by hand without **publish**, or on any branch but `main`, is a dry run: it does everything on the branch it was started on except the tag, the release and nuget.org, and leaves a draft release with the packages to look at.
 
