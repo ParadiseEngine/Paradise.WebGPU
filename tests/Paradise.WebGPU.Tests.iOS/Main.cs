@@ -35,3 +35,10 @@ public class AppDelegate : UIApplicationDelegate
         return true;
     }
 }
+
+/// <summary>The scene's delegate, which Info.plist names: an app built with the iOS 27 SDK must use UIKit's scene lifecycle.
+/// It gives the scene no window, since the app shows nothing; the checks still start in <see cref="AppDelegate"/>.</summary>
+[Register("SceneDelegate")]
+public class SceneDelegate : UIResponder, IUIWindowSceneDelegate
+{
+}
