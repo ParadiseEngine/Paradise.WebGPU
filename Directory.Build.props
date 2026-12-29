@@ -17,6 +17,16 @@
         <ParadiseWebGPUDxcVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText($(DawnVersionFile))), 'DXC_NUGET_VERSION=(\S+)').Groups[1].Value)</ParadiseWebGPUDxcVersion>
     </PropertyGroup>
 
+    <!-- A release has Dawn's version (20261225.195847.0: its date, its time, and which release of it), and those numbers
+         don't fit the 16 bits each of an assembly version's. The assemblies get the same date and time cut differently,
+         2026.1225.1958.47: the year, month and day, hour and minute, second. -->
+    <PropertyGroup Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^\d{8}\.\d{1,6}\.\d+$'))">
+        <_DawnDate>$([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^(\d{8})\.(\d{1,6})\.').Groups[1].Value)</_DawnDate>
+        <_DawnTime>$([System.Int32]::Parse($([System.Text.RegularExpressions.Regex]::Match('$(Version)', '^(\d{8})\.(\d{1,6})\.').Groups[2].Value)).ToString('D6'))</_DawnTime>
+        <AssemblyVersion>$([System.Int32]::Parse($(_DawnDate.Substring(0, 4)))).$([System.Int32]::Parse($(_DawnDate.Substring(4, 4)))).$([System.Int32]::Parse($(_DawnTime.Substring(0, 4)))).$([System.Int32]::Parse($(_DawnTime.Substring(4, 2))))</AssemblyVersion>
+        <FileVersion>$(AssemblyVersion)</FileVersion>
+    </PropertyGroup>
+
     <!-- -p:NativeSource=package: projects that support it consume the packed packages from artifacts/packages -->
     <PropertyGroup Condition="'$(NativeSource)' == 'package'">
         <RestoreAdditionalProjectSources>$(RepoRoot)artifacts/packages</RestoreAdditionalProjectSources>

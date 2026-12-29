@@ -8,11 +8,11 @@ name: Release
 #        No newer release, but the newest v* tag wraps another Dawn than the pin (or there is no tag yet): the candidate is
 #        the branch as it is. That's the first release, a pin a person moved, and a run that died between steps 4's parts.
 #        Neither: nothing to do.
-#   2. Its version (scripts/next-version.sh): the next patch when the public API is the same as in the last release, the
-#      next minor when it changed.
+#   2. Its version (scripts/next-version.sh): Dawn's own. The tag is the Dawn release's tag (v20261225.195847) and the
+#      packages' version the same numbers (20261225.195847.0); a further release of the same Dawn release is .1, .2, ...
 #   3. The whole of ci.yml on the candidate, which builds the packages with that version.
 #   4. When every desktop lane passed (Android, iOS and the browser are reported, and don't decide): fast-forward the
-#      branch to the candidate, tag v<version>, publish the GitHub release with the packages attached, and push them to
+#      branch to the candidate, tag it, publish the GitHub release with the packages attached, and push them to
 #      nuget.org.
 #   5. When something failed: nothing is published, and the one open issue labelled dawn-bump is opened, or updated.
 #      The next run starts again from the newest Dawn release, and closes the issue when a release goes through.
@@ -35,10 +35,10 @@ on:
         description: 'Publish: the tag, the GitHub release and nuget.org (on the default branch only). Off: a dry run'
         type: boolean
         default: false
-      version:
-        description: 'Release the branch as it is as this version, such as 0.4.0, whatever Dawn has (empty: follow Dawn)'
-        type: string
-        default: ''
+      again:
+        description: 'Release the branch as it is once more for the Dawn release it wraps (its next .1, .2, …), without looking for a newer Dawn'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,6 +65,7 @@ jobs:
       dawn: ${{ steps.decide.outputs.dawn }}
       branch: ${{ steps.candidate.outputs.branch }}
       sha: ${{ steps.candidate.outputs.sha }}
+      tag: ${{ steps.candidate.outputs.tag }}
       version: ${{ steps.candidate.outputs.version }}
       api: ${{ steps.candidate.outputs.api }}
       last: ${{ steps.candidate.outputs.last }}
@@ -77,17 +78,16 @@ jobs:
         id: decide
         env:
           PUBLISH: ${{ (github.event_name == 'schedule' || (inputs.publish && github.ref_name == github.event.repository.default_branch)) && 'true' || 'false' }}
-          GIVEN_VERSION: ${{ inputs.version }}
+          AGAIN: ${{ inputs.again && 'true' || 'false' }}
         run: |
           # First, so that a run that fails below is still reported as what it was
           echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
           source scripts/common.sh
           eval "$(scripts/next-version.sh)"
           echo "The pin: Dawn $DAWN_TAG. The last release: ${last:-none}${last_dawn:+, which wraps Dawn $last_dawn}."
-          if [[ -n "$GIVEN_VERSION" ]]; then
-            [[ "$GIVEN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::'$GIVEN_VERSION' is not a package version"; exit 1; }
-            echo "Releasing the branch as it is, as $GIVEN_VERSION"
-            echo "action=given" >> "$GITHUB_OUTPUT"
+          if [[ "$AGAIN" == true ]]; then
+            echo "Releasing the branch as it is once more, for Dawn $DAWN_TAG"
+            echo "action=again" >> "$GITHUB_OUTPUT"
             echo "dawn=$DAWN_TAG" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -146,7 +146,6 @@ jobs:
           ACTION: ${{ steps.decide.outputs.action }}
           PUBLISH: ${{ steps.decide.outputs.publish }}
           TAG: ${{ steps.decide.outputs.dawn }}
-          GIVEN_VERSION: ${{ inputs.version }}
           ON_DEFAULT_BRANCH: ${{ (github.event_name == 'schedule' || github.ref_name == github.event.repository.default_branch) && 'true' || 'false' }}
         run: |
           set -euo pipefail
@@ -168,9 +167,9 @@ jobs:
             fi
           fi
           eval "$(scripts/next-version.sh)"
-          [[ -z "$GIVEN_VERSION" ]] || version="$GIVEN_VERSION"
           {
             echo "sha=$(git rev-parse HEAD)"
+            echo "tag=$tag"
             echo "version=$version"
             echo "api=$api"
             echo "last=$last"
@@ -178,13 +177,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           scripts/next-version.sh --api-diff > "$RUNNER_TEMP/api.diff"
           {
-            echo "### ${TAG:+Dawn $TAG as }v$version$([[ "$PUBLISH" == true ]] || echo ' (dry run: no tag, no release, nothing on nuget.org)')"
+            echo "### Dawn $TAG as $tag$([[ "$PUBLISH" == true ]] || echo ' (dry run: no tag, no release, nothing on nuget.org)')"
             echo
-            echo "- What: \`$ACTION\` (bump: the pin moved in this run; current: the pin was already there and unreleased; given: a version given by hand)"
+            echo "- What: \`$ACTION\` (bump: the pin moved in this run; current: the pin was already there and unreleased; again: one more release of the same Dawn release, asked for by hand)"
             echo "- The candidate: $(git rev-parse HEAD)${branch:+ on \`$branch\`}"
             echo "- The last release: ${last:-none}${last_dawn:+ (Dawn $last_dawn)}"
             echo "- The public API since then: **$api**, $(grep -c '^+' "$RUNNER_TEMP/api.diff" || true) members added and $(grep -c '^-' "$RUNNER_TEMP/api.diff" || true) removed or changed"
-            echo "- The version: **$version**"
+            echo "- The tag: **$tag**. The packages' version: **$version**"
             if [[ -s "$RUNNER_TEMP/api.diff" ]]; then
               echo
               echo '```diff'
@@ -226,6 +225,7 @@ jobs:
       PUBLISH: ${{ needs.prepare.outputs.publish }}
       SHA: ${{ needs.prepare.outputs.sha }}
       BRANCH: ${{ needs.prepare.outputs.branch }}
+      TAG: ${{ needs.prepare.outputs.tag }}
       VERSION: ${{ needs.prepare.outputs.version }}
       API: ${{ needs.prepare.outputs.api }}
       LAST: ${{ needs.prepare.outputs.last }}
@@ -306,7 +306,7 @@ jobs:
               esac
             done
             echo
-            echo "Packages, attached below: \`Paradise.WebGPU\`, \`Paradise.WebGPU.Native\` and \`Paradise.WebGPU.Browser\` $VERSION."
+            echo "Packages, attached below: \`Paradise.WebGPU\`, \`Paradise.WebGPU.Native\` and \`Paradise.WebGPU.Browser\` $VERSION, which is Dawn's version: NuGet writes it with three numbers and without leading zeros."
             if [[ -n "$MISSING" ]]; then
               echo
               echo "**This version's \`Paradise.WebGPU.Native\` has no libraries for: $MISSING.** Their lane failed before it built them. The desktop libraries are all there."
@@ -321,20 +321,18 @@ jobs:
           git push origin "$SHA:refs/heads/$GITHUB_REF_NAME" || { echo "::error::$GITHUB_REF_NAME moved since this run started: nothing is released, and the next run starts from it again"; exit 1; }
           git push -q origin --delete "$BRANCH" || true
       # Made with GITHUB_TOKEN, so the tag and the release start no workflow
-      - name: Tag v${{ needs.prepare.outputs.version }} and publish the GitHub release with the packages
+      - name: Tag ${{ needs.prepare.outputs.tag }} and publish the GitHub release with the packages
         if: needs.prepare.outputs.publish == 'true'
         run: |
-          prerelease=
-          [[ "$VERSION" != *-* ]] || prerelease=--prerelease
-          gh release create "v$VERSION" --target "$SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" $prerelease packages/*.nupkg
-      # A draft has no tag, and only people who can push see it. One a version: the last dry run's goes first
+          gh release create "$TAG" --target "$SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" packages/*.nupkg
+      # A draft has no tag, and only people who can push see it. One a tag: the last dry run's goes first
       - name: 'Dry run: a draft release with the packages, and no tag'
         if: needs.prepare.outputs.publish != 'true'
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" \
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" \
             | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
-          gh release create "v$VERSION" --draft --target "$SHA" --title "v$VERSION (a dry run's draft: delete it)" --notes-file "$RUNNER_TEMP/notes.md" packages/*.nupkg
-          echo "::notice::Dry run: v$VERSION is a draft release with the packages. No tag, nothing on nuget.org."
+          gh release create "$TAG" --draft --target "$SHA" --title "$TAG (a dry run's draft: delete it)" --notes-file "$RUNNER_TEMP/notes.md" packages/*.nupkg
+          echo "::notice::Dry run: $TAG is a draft release with the packages. No tag, nothing on nuget.org."
 
   nuget:
     name: Push to nuget.org
@@ -346,7 +344,7 @@ jobs:
     steps:
       - name: Without NUGET_USER, the packages are on the GitHub release only
         if: vars.NUGET_USER == ''
-        run: echo "::warning::The repository variable NUGET_USER isn't set, so nothing is pushed to nuget.org. v${{ needs.prepare.outputs.version }}'s packages are on its GitHub release."
+        run: echo "::warning::The repository variable NUGET_USER isn't set, so nothing is pushed to nuget.org. ${{ needs.prepare.outputs.tag }}'s packages are on its GitHub release."
       - uses: actions/download-artifact@v8
         if: vars.NUGET_USER != ''
         with:
@@ -381,7 +379,7 @@ jobs:
       PUBLISH: ${{ needs.prepare.outputs.publish }}
       DAWN: ${{ needs.prepare.outputs.dawn }}
       BRANCH: ${{ needs.prepare.outputs.branch }}
-      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
       CI: ${{ needs.ci.result }}
       RELEASE: ${{ needs.release.result }}
       DESKTOP: ${{ needs.release.outputs.desktop }}
@@ -414,7 +412,7 @@ jobs:
           if [[ "$stage" == passed ]]; then
             if [[ -n "$number" ]]; then
               echo "The run passed: closing #$number"
-              gh issue close "$number" --comment "Dawn $DAWN went through as v$VERSION$where: $RUN_URL"
+              gh issue close "$number" --comment "Dawn $DAWN went through as $TAG$where: $RUN_URL"
             else
               echo "The run passed, and no issue is open"
             fi
@@ -435,20 +433,20 @@ jobs:
               title="Dawn $dawn fails the desktop checks$where"
               what="Dawn $dawn regenerated and compiled, but the desktop lanes did not all pass: the Dawn build for linux-arm64, the natives, layout check and tests of win-x64, linux-x64, linux-arm64, osx-arm64 and osx-x64, the packages, or the tests from the packages." ;;
             release)
-              title="Dawn $dawn passed, but releasing v$VERSION failed$where"
+              title="Dawn $dawn passed, but releasing $TAG failed$where"
               what="Every desktop lane passed, and then the release failed: the fast-forward of \`$GITHUB_REF_NAME\` (it moved during the run), the tag, or the GitHub release."
               next="The next run finds the pin unreleased, and releases it. Nothing to do unless it fails again." ;;
             nuget)
-              title="v$VERSION is released here, but not on nuget.org"
-              what="v$VERSION is tagged, and its packages are on its GitHub release, but the push to nuget.org failed. Check the trusted publishing policy on nuget.org (this repository, the workflow file \`release.yml\`) and the repository variable \`NUGET_USER\`."
-              published="v$VERSION: the tag, and the GitHub release with the packages. Nothing on nuget.org."
+              title="$TAG is released here, but not on nuget.org"
+              what="$TAG is tagged, and its packages are on its GitHub release, but the push to nuget.org failed. Check the trusted publishing policy on nuget.org (this repository, the workflow file \`release.yml\`) and the repository variable \`NUGET_USER\`."
+              published="$TAG: the tag, and the GitHub release with the packages. Nothing on nuget.org."
               next="Run the failed job of that run again: it pushes the same packages. No later run pushes this version. Then close this issue by hand." ;;
             lanes)
               went="is released"
               [[ "$PUBLISH" == true ]] || went="passed the desktop lanes"
-              title="v$VERSION $went, but a lane that does not decide a release failed$where"
-              what="Dawn $dawn went through as v$VERSION on the desktop lanes. The others: $LANES. A platform whose lane failed is unchecked in v$VERSION. Paradise.WebGPU.Native was packed without libraries for: ${MISSING:-none (every platform has its libraries)}."
-              published="v$VERSION."
+              title="$TAG $went, but a lane that does not decide a release failed$where"
+              what="Dawn $dawn went through as $TAG on the desktop lanes. The others: $LANES. A platform whose lane failed is unchecked in $TAG. Paradise.WebGPU.Native was packed without libraries for: ${MISSING:-none (every platform has its libraries)}."
+              published="$TAG."
               next="Releases go on while such a lane fails, and each rewrites this issue; the first whose lanes all pass closes it. The lane itself is fixed through a pull request."
               # What is new here is which lanes fail, not the Dawn release: without this, every release would comment
               state="lanes $(tr ' ' '\n' <<< "$LANES" | grep -vE '=(success|skipped)$' | tr '\n' ' ')" ;;
