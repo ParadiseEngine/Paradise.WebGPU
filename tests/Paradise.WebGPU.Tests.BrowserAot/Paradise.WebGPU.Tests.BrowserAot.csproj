@@ -1,25 +1,60 @@
 <Project Sdk="Microsoft.NET.Sdk">
+    <!-- EXPERIMENTAL. The checks of Paradise.WebGPU.Tests.Browser, compiled for the browser with NativeAOT-LLVM
+         (dotnet/runtimelab's feature/NativeAOT-LLVM) instead of the WebAssembly SDK's Mono runtime, and hosted by that
+         compiler's own dotnet.js (DotNetJsApi). scripts/verify-web.py loads the published folder; the title says PASS or FAIL.
+         Not in the solution: it needs an Emscripten SDK in EMSDK (4.0.10, see .github/workflows/browser-aot.yml) and a
+         linux-x64 or win-x64 host, and its compiler exists for .NET 10 only. No release waits for it. -->
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
         <OutputType>Exe</OutputType>
         <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+        <!-- The JSImport/JSExport generator's output is unsafe, and so is the callback probe (ByValueCallback.cs) -->
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <!-- What the compiler asks for (docs/using-nativeaot/compiling.md): it isn't part of the SDK, so no PublishAot -->
         <PublishTrimmed>true</PublishTrimmed>
         <SelfContained>true</SelfContained>
         <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
         <InvariantGlobalization>true</InvariantGlobalization>
         <DebugType>none</DebugType>
-        <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
+        <!-- dotnet.js, JSImport/JSExport and a timer and thread pool on the browser's event loop. Without it Main runs to
+             its end on the page's thread: an async Main then waits for a task that only the event loop can complete. -->
+        <DotNetJsApi>true</DotNetJsApi>
+        <!-- The compiler: two packages of one version, from the feed dotnet/runtimelab publishes to. This project's own
+             restore only, and with versions of its own: the solution keeps its single source and central versions. -->
         <NativeAotLlvmVersion Condition="'$(NativeAotLlvmVersion)' == ''">10.0.0-rc.1.26357.1</NativeAotLlvmVersion>
+        <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
         <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json</RestoreAdditionalProjectSources>
     </PropertyGroup>
+    <Import Project="$(RepoRoot)src/Paradise.WebGPU.Browser/buildTransitive/Paradise.WebGPU.Browser.props" Condition="'$(NativeSource)' != 'package'" />
     <ItemGroup>
-        <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" VersionOverride="$(NativeAotLlvmVersion)" />
-        <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" VersionOverride="$(NativeAotLlvmVersion)" />
+        <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="$(NativeAotLlvmVersion)" />
+        <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="$(NativeAotLlvmVersion)" />
     </ItemGroup>
     <ItemGroup>
         <Compile Include="..\Shared\**\*.cs" />
+        <!-- Dawn native only: the browser has no Dawn C++, so no dawn_layout_values to link -->
         <Compile Remove="..\Shared\DawnNative\**" />
+        <!-- The layout checker is linked in (CompileLayoutCheck), so its P/Invoke is a direct call, as webgpu_dawn's are -->
+        <DirectPInvoke Include="webgpu_layout_check" />
+        <Content Include="wwwroot/*" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(NativeSource)' != 'package'">
         <ProjectReference Include="..\..\src\Paradise.WebGPU\Paradise.WebGPU.csproj" />
     </ItemGroup>
+    <ItemGroup Condition="'$(NativeSource)' == 'package'">
+        <PackageReference Include="Paradise.WebGPU.Browser" Version="$(Version)" />
+    </ItemGroup>
+    <Import Project="$(RepoRoot)src/Paradise.WebGPU.Browser/buildTransitive/Paradise.WebGPU.Browser.targets" Condition="'$(NativeSource)' != 'package'" />
+
+    <!-- The compiler links objects and libraries, not C files: the layout checker is compiled here, against the port's webgpu.h -->
+    <Target Name="CompileLayoutCheck" BeforeTargets="LinkNativeLlvm" DependsOnTargets="SetupOSSpecificProps"
+            Inputs="$(RepoRoot)native/webgpu_layout_check.c;$(RepoRoot)native/layout_check.g.c;$(RepoRoot)native/init_check.g.c;$(_ParadiseWebGPUPort)"
+            Outputs="$(IntermediateOutputPath)webgpu_layout_check.o">
+        <Exec Command="$(CppLinker) -c &quot;$(RepoRoot)native/webgpu_layout_check.c&quot; -o &quot;$(IntermediateOutputPath)webgpu_layout_check.o&quot; &quot;--use-port=$(_ParadiseWebGPUPort):cpp_bindings=false&quot;" />
+    </Target>
+    <Target Name="LinkLayoutCheck" BeforeTargets="LinkNativeLlvm" DependsOnTargets="CompileLayoutCheck">
+        <ItemGroup>
+            <NativeLibrary Include="$(IntermediateOutputPath)webgpu_layout_check.o" />
+        </ItemGroup>
+    </Target>
 </Project>

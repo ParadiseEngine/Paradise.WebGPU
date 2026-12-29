@@ -12,6 +12,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Paradise.WebGPU.Tests" />
         <InternalsVisibleTo Include="Paradise.WebGPU.Tests.Browser" />
+        <InternalsVisibleTo Include="Paradise.WebGPU.Tests.BrowserAot" />
         <InternalsVisibleTo Include="Paradise.WebGPU.Tests.Android" />
         <InternalsVisibleTo Include="Paradise.WebGPU.Tests.iOS" />
         <None Include="$(RepoRoot)README.md" Pack="true" PackagePath="\" />

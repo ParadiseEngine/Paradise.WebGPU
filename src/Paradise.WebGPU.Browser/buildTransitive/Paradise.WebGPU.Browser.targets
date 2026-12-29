@@ -4,4 +4,21 @@
     <ItemGroup>
         <NativeFileReference Include="$(MSBuildThisFileDirectory)../native/webgpu_dawn.c" />
     </ItemGroup>
+
+    <!-- EXPERIMENTAL: NativeAOT-LLVM (dotnet/runtimelab's feature/NativeAOT-LLVM; README, "Experimental: NativeAOT-LLVM").
+         The WebAssembly SDK's build reads none of what follows. That compiler's link step takes the port from EmccFlags
+         (the .props), and it binds a P/Invoke at compile time only when told to: this makes the "webgpu_dawn" ones direct
+         calls, which the link resolves from emdawnwebgpu. -->
+    <ItemGroup>
+        <DirectPInvoke Include="webgpu_dawn" />
+    </ItemGroup>
+
+    <!-- The port needs Emscripten 4.0.10 or newer, which no longer puts the heap views on the module object by itself;
+         that compiler's dotnet.js (DotNetJsApi) reads them there, and calls abort. Only under that compiler: the
+         WebAssembly SDK has neither the property nor the target. -->
+    <Target Name="_ParadiseWebGPUNativeAotLlvmExports" BeforeTargets="PrepareDotNetJsApiForLinking" Condition="'$(NativeCodeGen)' == 'llvm' and '$(DotNetJsApi)' == 'true'">
+        <ItemGroup>
+            <EmccExportedRuntimeMethod Include="HEAP8;HEAPU8;HEAP16;HEAPU16;HEAP32;HEAPU32;HEAP64;HEAPU64;HEAPF32;HEAPF64;abort" />
+        </ItemGroup>
+    </Target>
 </Project>
