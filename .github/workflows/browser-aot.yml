@@ -11,6 +11,10 @@ on:
       - .github/workflows/browser-aot.yml
       - tests/Paradise.WebGPU.Tests.BrowserAot/**
       - src/Paradise.WebGPU.Browser/buildTransitive/**
+  # Every day, after release.yml's run of 10:30 UTC: on main as that run left it, so on the Dawn release it moved to.
+  # A release doesn't start this workflow and doesn't wait for it; this is what tells that one broke it.
+  schedule:
+    - cron: '0 12 * * *'
   workflow_dispatch:
 
 permissions:
