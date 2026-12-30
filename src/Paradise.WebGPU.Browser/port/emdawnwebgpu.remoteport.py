@@ -3,7 +3,7 @@
 # University of Illinois/NCSA Open Source License.  Both these licenses can be
 # found in the LICENSE file.
 
-# https://dawn.googlesource.com/dawn/+/2dbf4a96a139011949c7c57d096c4302482131f5/src/emdawnwebgpu/pkg/README.md
+# https://dawn.googlesource.com/dawn/+/c8e9e5be8f83d4d84939fc132ccd653ec06acb74/src/emdawnwebgpu/pkg/README.md
 r"""
 This "remote port" instructs Emscripten (4.0.10+) how to automatically download
 the actual port for Emdawnwebgpu. See README below for instructions.
@@ -150,14 +150,14 @@ if __name__ == '__main__':
     print('Please see documentation inside this file for details on how to use this port.')
     sys.exit(1)
 
-_VERSION = 'v20261225.195847'
+_VERSION = 'v20261229.211901'
 
 # Remote-specific port information
 
 # - Where to download the port
 EXTERNAL_PORT = f'https://github.com/google/dawn/releases/download/{_VERSION}/emdawnwebgpu_pkg-{_VERSION}.zip'
 # - Hash to verify the download integrity
-SHA512 = 'be00a8bb849925e0cd4ba6c99b94ef2ef585bfed7865b46ef77e5b11f8ed9c189228a8edf18af800a1d70f9ccf7f3ada4403b9a96b381364727653f877e8da17'
+SHA512 = '3cd4d5c63462b56e4892b80b62e8dabf7d98d5601afe81dc43b940cfee000dd94519414c1d51f44b0f402c4796f57f06285338d62bffecd3eeb8a5942da3a5a4'
 # - Path of the port inside the zip file
 PORT_FILE = 'emdawnwebgpu_pkg/emdawnwebgpu.port.py'
 
@@ -168,7 +168,7 @@ LICENSE = "Some files: BSD 3-Clause License. Other files: Emscripten's license (
 
 # - Visible in emcc --use-port=emdawnwebgpu:help
 DESCRIPTION = "Emdawnwebgpu implements webgpu.h on WebGPU, replacing -sUSE_WEBGPU. **For info on usage and filing feedback, see link below.**"
-URL = 'https://dawn.googlesource.com/dawn/+/2dbf4a96a139011949c7c57d096c4302482131f5/src/emdawnwebgpu/pkg/README.md'
+URL = 'https://dawn.googlesource.com/dawn/+/c8e9e5be8f83d4d84939fc132ccd653ec06acb74/src/emdawnwebgpu/pkg/README.md'
 
 
 # Emscripten <4.0.10 won't notice EXTERNAL_PORT and will try to use this.
